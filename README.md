@@ -25,3 +25,7 @@ The database is designed to manage customers, employees, products, categories, o
 ## Project Status
 
 Under development.
+
+## Documentation
+
+- [Project Conventions](docs/conventions.md)
