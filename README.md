@@ -54,6 +54,13 @@ The project uses three complementary levels of data modeling:
 | Logical | Define attributes, primary and foreign keys, associative entities, and normalized relational structures. | Planned |
 | Physical | Translate the logical model into PostgreSQL-specific data types, constraints, defaults, and implementation details. | Planned |
 
+### Conceptual Data Model
+
+The conceptual data model represents the core business entities,
+their relationships, cardinalities, and participation constraints.
+
+![Conceptual Data Model](docs/diagrams/conceptual-data-model.png)
+
 ### Preliminary Entity Inventory
 
 The following entities have been identified during source model analysis and requirements engineering. The relational design is preliminary and may evolve as cardinalities, normalization, and outstanding business decisions are reviewed.
