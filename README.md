@@ -29,3 +29,4 @@ Under development.
 ## Documentation
 
 - [Project Conventions](docs/conventions.md)
+- [Source ERP Model Analysis](docs/source-model-analysis.md)
