@@ -59,7 +59,7 @@ The project uses three complementary levels of data modeling:
 The conceptual data model represents the core business entities,
 their relationships, cardinalities, and participation constraints.
 
-![Conceptual Data Model](docs/diagrams/conceptual-data-model.png)
+![Conceptual Data Model](docs/diagrams/conceptual-data-model.drawio.png)
 
 ### Preliminary Entity Inventory
 
