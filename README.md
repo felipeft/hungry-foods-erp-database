@@ -61,6 +61,15 @@ their relationships, cardinalities, and participation constraints.
 
 ![Conceptual Data Model](docs/diagrams/conceptual-data-model.drawio.png)
 
+### Logical Data Model
+
+The logical data model translates the conceptual model
+into 12 relational entities, defining attributes, primary
+keys, foreign keys, alternate keys, and associative
+relationships.
+
+![Logical Data Model](docs/diagrams/logical-data-model.drawio.png)
+
 ### Preliminary Entity Inventory
 
 The following entities have been identified during source model analysis and requirements engineering. The relational design is preliminary and may evolve as cardinalities, normalization, and outstanding business decisions are reviewed.

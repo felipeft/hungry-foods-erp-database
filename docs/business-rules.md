@@ -3,7 +3,8 @@
 **Project:** Hungry Foods – ERP Database  
 **Epic:** Database Modeling  
 **Task:** Define business rules and requirements  
-**Status:** Draft for review — 37 questionnaire answers recorded
+**Status:** Revised logical-model baseline — 37 original questionnaire answers retained; remaining operational decisions tracked below  
+**Revision stage:** Design logical data model
 
 ## 1. Purpose and rule status
 
@@ -17,8 +18,9 @@ Rules are expressed in business terms. Implementation hints and candidate entity
 | Baseline | Established or recommended in the preceding requirements discussion; retained for review without claiming a new explicit approval. |
 | Clarify | The response is recorded, but its precise operational interpretation or consistency with another rule requires confirmation. |
 | Proposed | A suggested default or derived design rule that has not yet been approved. |
+| Adopted | A design decision reflected in the reviewed logical model; not necessarily an explicit questionnaire answer. |
 
-The latest questionnaire supersedes the earlier proposals of one supplier per product, one product line per order-product pair, a single supervisor per employee, and a single shipping company per order. The previous nullable top-level manager approach must be reconciled with the newly stated CEO self-supervision exception.
+The questionnaire superseded the earlier proposals of one supplier per product, one product line per order-product pair, a single supervisor per employee, and a single shipping company per order. During logical modeling, the CEO self-supervision exception (Q07) and zero-quantity allowance (Q20) were superseded by the revised policies BR-010 and BR-027. The original responses remain in Section 11 for traceability. The reviewed logical model is the structural baseline, not proof of implemented or tested constraints.
 
 ## 2. Customers and countries
 
@@ -38,13 +40,13 @@ The latest questionnaire supersedes the earlier proposals of one supplier per pr
 | BR-007 | An employee may be responsible for multiple orders; an employee need not have an assigned order. | Prior requirements | Baseline |
 | BR-008 | Each order must have exactly one responsible employee. | Q05; source model | Confirmed |
 | BR-009 | An employee may have multiple direct supervisors. | Q06 | Confirmed |
-| BR-010 | Only the CEO may supervise themselves; other employees must not do so. Whether the CEO should actually have a self-reference or no supervisor remains to be clarified. | Q07; earlier top-level null decision | Clarify |
+| BR-010 | The CEO must not have a supervisor. Every other active employee must have at least one direct supervisor. Self-supervision and circular reporting relationships are prohibited. | Q07; revised during logical modeling | Confirmed |
 | BR-011 | An employee's hiring date must not precede their birth date. | Q08 | Confirmed |
 | BR-012 | An employee must be at least 16 years old on the hiring date. | Q09 | Confirmed |
 
 The age rule is a fictional business requirement, evaluated at hiring rather than using the employee's current age. It does not establish employment-law compliance.
 
-Multiple direct supervisors imply a many-to-many self-relationship among employees rather than a single `manager_id` attribute. A candidate association entity is `employee_supervisors`. Duplicate reporting associations should be prevented. Prohibiting indirect reporting cycles and defining the CEO as the unique root are proposed policies, not yet confirmed. If the CEO self-link is retained, it must be treated as an explicit exception to any acyclic reporting rule.
+Multiple direct supervisors are represented by `employee_supervisors`, with `employee_id` and `supervisor_id` both referencing `employees.employee_id`. The composite primary key prevents duplicate reporting associations. The CEO has no supervisor association in the employee role; this is not represented by a self-reference or a null foreign key. The hierarchy is a directed acyclic graph (DAG), allowing multiple supervisors without cycles. Both diagrams retain general optional-many participation; the minimum for active non-CEO employees is conditional and must be enforced separately. The method for identifying the CEO, ensuring the intended single top-level role, and handling inactive supervisors and historical associations remains to be specified (OD-007 and OD-009). A foreign key alone cannot enforce these policies.
 
 ## 4. Products, categories, suppliers, and inventory
 
@@ -60,7 +62,7 @@ Multiple direct supervisors imply a many-to-many self-relationship among employe
 | BR-020 | A discontinued product may still be sold. | Q17 | Confirmed |
 | BR-021 | Sales of discontinued products are subject to the same stock availability rules as other products. | Q17, Q25 | Baseline |
 
-The product-supplier relationship is many-to-many. A candidate association entity is `product_suppliers`. Each pair should represent one sourcing association unless future requirements introduce supplier-specific contracts, prices, or effective dates.
+The product-supplier relationship is many-to-many. The logical model resolves it through `product_suppliers`, with the composite primary key (`product_id`, `supplier_id`). Each pair represents one sourcing association. Supplier-specific contracts, prices, and effective dates are outside the current model.
 
 BR-014 and BR-016 impose minimum participation in the reverse direction: a category and a supplier must each have at least one product. These rules are stronger than ordinary foreign-key requirements. Proposed operational interpretation: a new category or supplier and its first product association are established atomically, and no committed state may contain an unassociated category or supplier. Removing or reassigning the last associated product must be rejected unless the same operation removes the otherwise valid-to-delete parent or restores its minimum participation. Confirm this interpretation before finalizing the lifecycle design.
 
@@ -73,7 +75,7 @@ BR-014 and BR-016 impose minimum participation in the reverse direction: a categ
 | BR-024 | The same product may appear on multiple lines of a single order. | Q19 | Confirmed |
 | BR-025 | Each order line belongs to one order and refers to one product. | Prior analysis | Baseline |
 | BR-026 | Quantity represents the number of units of the product on an individual order line. | Prior discussion | Baseline |
-| BR-027 | Quantities are whole numbers; negative quantities are prohibited and zero is permitted by the questionnaire. The purpose of zero-quantity lines requires clarification. | Q20–Q21 | Clarify |
+| BR-027 | Order line quantities must be positive whole numbers. Zero, negative, and fractional quantities are prohibited. | Q20–Q21; revised during logical modeling | Confirmed |
 | BR-028 | Discounts are percentage-based rather than fixed monetary amounts. | Q22 | Confirmed |
 | BR-029 | A discount of 100% is permitted. | Q23 | Confirmed |
 | BR-030 | The transaction unit price may differ from the current catalog unit price. | Q24 | Confirmed |
@@ -86,9 +88,9 @@ BR-014 and BR-016 impose minimum participation in the reverse direction: a categ
 
 ### 5.1. Data grain and repeated products
 
-The recommended target design retains `orders` at one row per order and `order_details` at one row per individual order line. This preserves order-level information independently of its products and allows each line to carry its own quantity, transaction unit price, and discount.
+The logical model retains `orders` at one row per order and `order_details` at one row per individual order line. This preserves order-level information independently of its products and allows each line to carry its own quantity, transaction unit price, and discount.
 
-Because repeated products are explicitly allowed, the pair (`order_id`, `product_id`) cannot uniquely identify an order line. A candidate solution is a surrogate `order_detail_id`; another valid option is an order-specific line number combined with `order_id`. Do not impose uniqueness on the order-product pair. Final key selection belongs to logical modeling.
+Because repeated products are explicitly allowed, the pair (`order_id`, `product_id`) cannot uniquely identify an order line. The logical model uses the surrogate primary key `order_detail_id`. Neither foreign key is individually unique, and the order-product pair must not be constrained to be unique.
 
 Example of a valid repeated-product structure, subject to sufficient stock:
 
@@ -100,11 +102,11 @@ Example of a valid repeated-product structure, subject to sufficient stock:
 
 The total requested coffee quantity is five units. If only four units are available, the order must be rejected or adjusted before acceptance; validating each coffee line in isolation would incorrectly allow the order.
 
-### 5.2. Zero quantity and order validity
+### 5.2. Positive quantities and order validity
 
-Q20 was answered `somente 0` in response to whether quantity may be zero or negative. This is recorded as allowing zero but not negative quantities, not as requiring every quantity to be zero.
+The original Q20 answer (`somente 0`) allowed zero but not negative quantities. During logical modeling, that allowance was superseded by BR-027: every order line must contain at least one whole unit. Zero-quantity placeholders are not allowed. A valid order must have at least one line under BR-023.
 
-A zero-quantity line does not represent an actual unit sold. The current response would permit an order with one or more zero-quantity lines unless an additional rule prohibits it. Recommended resolution: require each actual sale line to have at least one unit. If zero is intentionally used for placeholders, define their purpose and require at least one positive-quantity line for a valid order. Neither alternative is silently adopted as a confirmed rule.
+Free goods are represented by a positive quantity and a 100% discount, not a zero quantity. This preserves the number of units that must be accounted for in inventory even when net sales revenue is zero. The physical design must ensure that fractional inputs are rejected rather than silently rounded or coerced before validation.
 
 ### 5.3. Historical amounts
 
@@ -125,21 +127,27 @@ A proposed reporting formula is quantity multiplied by transaction unit price, r
 | BR-045 | An order that has not been dispatched has no dispatch date. | Prior discussion | Confirmed |
 | BR-046 | A dispatch date cannot precede the order date. | Q30 | Confirmed |
 | BR-047 | The delivery country may differ from the customer's registered country. | Q31 | Confirmed |
-| BR-048 | Whether dispatch dates and freight belong to the whole order, each carrier assignment, or individual shipments must be established. | Q27; prior source analysis | Clarify |
+| BR-048 | The current logical model records one order-level dispatch date and one total freight amount per order, independently of its carrier assignments. Separate dispatch events and per-carrier freight are not represented in this baseline. | Q27; logical-model baseline | Adopted |
 
-Orders and shipping companies now have a many-to-many relationship. A candidate association entity is `order_shippers`. This would permit several carriers without duplicating order-level information. It does not, by itself, represent separate dispatch events or parcel tracking.
-
-For a small first release, one proposed interpretation is a single overall dispatch date and total freight on the order, with carrier assignments stored separately. If carriers dispatch different portions on different dates or charge separate freight amounts, an explicit shipment concept may be required instead. Do not select the final design until these semantics are clarified.
+Orders and shipping companies have a many-to-many relationship resolved through `order_shippers`, with composite primary key (`order_id`, `shipper_id`). Carrier assignments are distinct from dispatch events. The current logical model keeps `ship_date` and `freight_cost` on `orders`; it does not represent partial dispatches, shipment tracking, or individual carrier charges. This is the adopted structural baseline, subject to operational review (OD-004). If independent shipments become a requirement, the conceptual and logical models must be revised.
 
 ## 7. Shared geographic data and reporting
 
 | ID | Business rule | Source | Status |
 | --- | --- | --- | --- |
-| BR-049 | An employee country reference, when provided, must identify an existing country. | Source analysis | Baseline |
-| BR-050 | A shipping company country reference, when provided, must identify an existing country. | Source analysis | Baseline |
+| BR-049 | Each employee must be associated with one existing country. | Logical-model baseline | Adopted |
+| BR-050 | Each shipping company must be associated with one existing country. | Logical-model baseline | Adopted |
 | BR-051 | Historical sales calculations must use order-line transaction prices and discounts, not current catalog prices. | Prior discussion | Baseline |
 
-Country codes and optionality for employee and shipping company country references remain to be defined. Country references alone do not provide a complete tax or freight calculation system.
+The following additional rules record decisions introduced during logical modeling. New identifiers are appended rather than renumbering existing rules.
+
+| ID | Business rule | Source | Status |
+| --- | --- | --- | --- |
+| BR-059 | Each supplier must be associated with one existing country. | Logical-model baseline; conceptual model revision | Adopted |
+| BR-060 | Each country has a mandatory, unique country code and a mandatory, unique country name within the reference catalog. | Reference Data modeling exercise | Adopted |
+| BR-061 | Each category has a mandatory, unique category name within the product category catalog. | Reference Data modeling exercise | Adopted |
+
+The logical model uses `countries.country_code` as a natural primary key and `country_name` as an alternate key. `categories.category_id` is its primary key and `category_name` is an alternate key. The precise country code standard and name normalization/comparison policy remain open. Country references alone do not provide a complete tax or freight calculation system. Phone numbers are not assumed to be unique identifiers; shared business telephone numbers are permitted by the current logical design.
 
 ## 8. Record lifecycle and historical preservation
 
@@ -157,7 +165,7 @@ The questionnaire does not explicitly define when an undispatched order is eligi
 
 The rules for categories create an important lifecycle implication: a category cannot remain empty (BR-014), yet a populated category cannot be deleted (BR-055). A proposed permitted operation is to reassign all its products and remove the now-unassociated category within one atomic business operation. Confirm that this is acceptable, or document that categories are effectively retained permanently. The equivalent supplier lifecycle and historical sourcing retention are still open.
 
-## 9. Preliminary relationship cardinalities
+## 9. Relationship cardinalities — logical-model baseline
 
 These are business multiplicities, not final DDL. `0..*` means zero or many, `1..*` means one or many, `1` means exactly one, and `0..1` means zero or one. A minimum child count may require validation beyond a foreign key.
 
@@ -165,34 +173,48 @@ These are business multiplicities, not final DDL. `0..*` means zero or many, `1.
 | --- | --- | --- | --- |
 | Customer → Order | 0..* | 1 | Q01; baseline order ownership |
 | Country → Customer | 0..* | 1 | Q04 |
-| Country → Employee | 0..* | 0..1 or 1 | Employee-country mandatory status open |
-| Country → Shipping company | 0..* | 0..1 or 1 | Shipping-country mandatory status open |
+| Country → Employee | 0..* | 1 | BR-049; adopted logical model |
+| Country → Shipping company | 0..* | 1 | BR-050; adopted logical model |
+| Country → Supplier | 0..* | 1 | BR-059; new relationship in both models |
 | Country → Order (destination) | 0..* | 1 | Baseline |
 | Employee → Order | 0..* | 1 | Q05 |
-| Employee (supervisor) → Employee (report) | 0..* | 0..* or 1..* for non-root employees | Multiple supervisors confirmed; minimum and CEO policy open |
+| Employee (supervisor) → Employee (report) | 0..* | 0..* | BR-009–010; CEO: zero supervisors; other active employees: 1..*; inactive employee policy pending |
 | Category → Product | 1..* | 1 | Q10, Q12 |
 | Supplier → Product | 1..* | 1..* | Q11, Q13; product supplier mandatory in prior requirements |
 | Order → Order line | 1..* | 1 | Q18 |
 | Product → Order line | 0..* | 1 | Q19; baseline line ownership |
 | Shipping company → Order | 0..* | 1..* | Q26, Q27 |
 
-## 10. Preliminary design implications
+## 10. Logical design decisions and implementation implications
 
 | Requirement change | Design implication |
 | --- | --- |
-| Multiple suppliers per product | Introduce a product-supplier associative entity rather than a single supplier reference in the product record. |
-| Multiple direct supervisors | Introduce a self-referencing employee association rather than a single manager column. |
-| Repeated products in an order | Use independent line identity or an order-specific line number; do not make order-product pairs unique. |
-| Multiple shipping companies | Introduce order-carrier associations or shipment entities, depending on dispatch semantics. |
+| Multiple suppliers per product | `product_suppliers` uses (`product_id`, `supplier_id`) as its composite primary key. |
+| Multiple direct supervisors | `employee_supervisors` uses (`employee_id`, `supervisor_id`) as its composite primary key; both columns reference `employees`. |
+| Repeated products in an order | `order_details.order_detail_id` is a surrogate primary key; the order-product pair is not unique. |
+| Multiple shipping companies | `order_shippers` uses (`order_id`, `shipper_id`) as its composite primary key. Independent shipments remain outside the current baseline. |
 | Mandatory related records on both sides | Plan atomic creation and cross-record validation of minimum cardinality. |
 | Stock checks with repeated products | Validate total quantities by product and protect allocation against concurrent orders. |
 | Historical preservation | Separate catalog and transaction facts, retain referenced historical entities, and evaluate deletion restrictions. |
 
-Under the simple carrier-assignment option, the preliminary target has twelve entities: the original eight, `suppliers`, `product_suppliers`, `employee_supervisors`, and `order_shippers`. This count assumes that no additional shipment or stock movement entity is introduced. The names, keys, attributes, and final count are provisional.
+The reviewed logical model contains 12 tables and 16 foreign key relationships: `countries`, `categories`, `customers`, `employees`, `suppliers`, `products`, `shippers`, `orders`, `order_details`, `employee_supervisors`, `product_suppliers`, and `order_shippers`. The conceptual model contains nine entities and 13 relationships. See [conceptual model](diagrams/conceptual-data-model.drawio) and [logical model](diagrams/logical-data-model.drawio).
+
+The six identifying relationships belong to the three composite-key association tables; the remaining ten are non-identifying. The following cardinalities apply to the associative tables after resolving the conceptual many-to-many relationships:
+
+| Parent entity | Association table / role | Parent records per association | Associations per parent |
+| --- | --- | --- | --- |
+| `employees` | `employee_supervisors.employee_id` | 1 | 0..* (conditional minimum under BR-010) |
+| `employees` | `employee_supervisors.supervisor_id` | 1 | 0..* |
+| `products` | `product_suppliers.product_id` | 1 | 1..* |
+| `suppliers` | `product_suppliers.supplier_id` | 1 | 1..* |
+| `orders` | `order_shippers.order_id` | 1 | 1..* |
+| `shippers` | `order_shippers.shipper_id` | 1 | 0..* |
+
+The model includes order-level delivery attributes, a separate transaction unit price in order lines, `is_active` and `termination_date` for employees, and `is_discontinued` for products. Attribute-level domains, nullability, and uniqueness are to be consolidated in the data dictionary. PostgreSQL types, defaults, constraints and enforcement strategies are not finalized. The baseline remains subject to normalization and physical-model review.
 
 ## 11. Questionnaire traceability
 
-All 37 responses are recorded here. Interpretations marked for clarification are not treated as additional approved requirements.
+All 37 original responses are retained here. Q07 and Q20 are explicitly superseded by later decisions; the historical answers are not the active requirements. Interpretations marked for clarification are not treated as additional approved requirements.
 
 | Question | Answer | Recorded meaning | Rule(s) |
 | --- | --- | --- | --- |
@@ -202,7 +224,7 @@ All 37 responses are recorded here. Interpretations marked for clarification are
 | Q04 | Yes | Customer country required. | BR-004 |
 | Q05 | Yes | Responsible employee required. | BR-008 |
 | Q06 | Yes | Multiple direct supervisors allowed. | BR-009 |
-| Q07 | Yes (CEO only) | Self-supervision allowed only for CEO; representation requires clarification. | BR-010 |
+| Q07 | Yes (CEO only) | Original: self-supervision permitted only for CEO. Superseded: no self-supervision for anyone; CEO has no supervisor; other active employees require at least one. | BR-010 |
 | Q08 | No | Hiring cannot precede birth. | BR-011 |
 | Q09 | Yes, minimum 16 years | Minimum age at hiring. | BR-012 |
 | Q10 | One only | Exactly one category per product. | BR-013 |
@@ -215,7 +237,7 @@ All 37 responses are recorded here. Interpretations marked for clarification are
 | Q17 | Yes | Discontinued products may be sold. | BR-020 |
 | Q18 | No | Empty orders prohibited. | BR-023, BR-035 |
 | Q19 | Yes | Repeated products allowed on separate lines. | BR-024 |
-| Q20 | Zero only (`somente 0`) | Zero permitted, negative prohibited; operational purpose open. | BR-027 |
+| Q20 | Zero only (`somente 0`) | Original: zero permitted, negative prohibited. Superseded: only positive whole-number quantities are permitted. | BR-027 |
 | Q21 | No | Fractional sale quantities prohibited. | BR-027 |
 | Q22 | Percentage | Percentage discounts. | BR-028 |
 | Q23 | Yes | 100% discount allowed. | BR-029, BR-033 |
@@ -234,20 +256,21 @@ All 37 responses are recorded here. Interpretations marked for clarification are
 | Q36 | No | Dispatched orders cannot be deleted. | BR-056 |
 | Q37 | Yes | Delete lines with an eligible deleted order. | BR-057 |
 
-## 12. Outstanding decisions and recommended defaults
+## 12. Decision register — resolved and outstanding items
 
-The following issues should be reviewed before the relevant target model is finalized. Recommendations are suggestions, not questionnaire approvals.
+Resolved policy decisions and adopted modeling assumptions are distinguished from unresolved operational requirements. Open items must be addressed or explicitly deferred before the relevant physical implementation and tests.
 
-| ID | Topic | Recommended resolution / next decision |
-| --- | --- | --- |
-| OD-001 | CEO and reporting hierarchy | Prefer a CEO with no supervisor (no association row), prevent self-supervision for other employees and indirect reporting cycles; confirm whether the CEO exception must be represented as an actual self-link. Decide whether every non-CEO needs at least one supervisor and how many top-level employees are allowed. |
-| OD-002 | Zero quantities | Prefer positive integer quantities for actual order lines. If zero is intentional, define placeholder semantics and whether a valid order requires at least one positive line. |
-| OD-003 | Minimum participation and lifecycle | Enforce minimum child counts at the end of an atomic business operation. Confirm whether category/supplier creation with a first product and atomic reclassification/removal are permitted. |
-| OD-004 | Multi-carrier semantics | Prefer simple carrier assignments and one order-level dispatch date and freight total unless separate shipments, partial dispatches, or per-carrier freight are required. |
-| OD-005 | Inventory accounting | Define when stock is reserved or deducted, how repeated-line quantities are aggregated, and how cancellation or deletion releases stock. Prevent concurrent over-allocation. |
-| OD-006 | Price and discount boundaries | Confirm positive transaction unit price, inclusive 0–100% discount range, currency, rounding, and historical correction rules. |
-| OD-007 | Record lifecycle | Define deletion eligibility for undispatched orders, cancellation behavior, supplier removal, former supervisor handling, inactive employee assignment, and treatment of historical associations. |
-| OD-008 | Reference data and required attributes | Define country code format, mandatory employee/carrier country references, supplier contact fields, packaging semantics, and other attribute-level optionality during logical modeling. |
+| ID | Topic | Status | Resolution / next decision |
+| --- | --- | --- | --- |
+| OD-001 | CEO and reporting hierarchy | Resolved | CEO has no supervisor; every other active employee has at least one direct supervisor; self-supervision and direct or indirect cycles are prohibited. See OD-007 and OD-009 for lifecycle and identification details. |
+| OD-002 | Zero quantities | Resolved | Only positive whole-number order-line quantities are valid. |
+| OD-003 | Minimum participation and lifecycle | Open | Enforce minimum participation at the end of an atomic business operation. Confirm category/supplier creation with a first product and permitted reclassification/removal. |
+| OD-004 | Multi-carrier semantics | Baseline adopted; operational details open | The current model uses carrier assignments and order-level dispatch date and freight total. Confirm dispatch semantics, including the treatment of partial dispatches, before implementation. |
+| OD-005 | Inventory accounting | Open | Define when stock is reserved or deducted, how repeated-line quantities are aggregated, and how cancellation or deletion releases stock. Prevent concurrent over-allocation. |
+| OD-006 | Price and discount boundaries | Open | Confirm positive transaction unit price, inclusive 0–100% discount range, currency, rounding, and historical correction rules. |
+| OD-007 | Record lifecycle | Open | Define deletion eligibility for undispatched orders, cancellation behavior, supplier removal, former supervisor handling, whether inactive employees can supervise or receive new assignments, and retention of historical associations. |
+| OD-008 | Reference data and required attributes | Partially resolved | Country references for employees, carriers and suppliers are mandatory in the baseline. Confirm country code format, country/category name comparison, packaging semantics, and remaining attribute-level optionality in the data dictionary. |
+| OD-009 | CEO identification | Open | Specify how the CEO role is identified unambiguously and how the intended single active top-level role is maintained, including succession and initial data population. |
 
 ## 13. Acceptance and validation scenarios
 
@@ -258,17 +281,25 @@ The scenarios below describe expected business behavior; they are not executed d
 | Register a customer without orders but with a phone and valid country. | Accept. | BR-001, BR-004–005 |
 | Register a customer without a phone or with an unknown country. | Reject. | BR-004–005 |
 | Assign two direct supervisors to an employee. | Accept, subject to hierarchy policy. | BR-009 |
-| Assign an employee other than the CEO as their own supervisor. | Reject. | BR-010 |
+| Register the CEO without a supervisor. | Accept, subject to other requirements. | BR-010 |
+| Assign a supervisor to the CEO. | Reject. | BR-010 |
+| Assign any employee, including the CEO, as their own supervisor. | Reject. | BR-010 |
+| Commit an active non-CEO employee without a supervisor. | Reject. | BR-010 |
+| Create an indirect cycle in the reporting hierarchy. | Reject. | BR-010 |
 | Hire an employee before their sixteenth birthday. | Reject. | BR-012 |
-| Assign a product to two suppliers. | Accept. | BR-015 |
+| Assign a product to two distinct suppliers. | Accept. | BR-015 |
+| Repeat an identical product-supplier, order-shipper or employee-supervisor association. | Reject under the composite-key design. | Section 10 |
+| Register an employee, supplier or carrier without a valid country. | Reject under the adopted logical-model baseline. | BR-049–050, BR-059 |
+| Register a duplicate country code, country name or category name. | Reject under the adopted logical-model baseline; name comparison semantics remain open. | BR-060–061 |
 | Persist an empty category or supplier. | Reject under the confirmed minimum-participation rule; exact transaction semantics pending. | BR-014, BR-016 |
 | Register a product with catalog price zero or negative stock. | Reject. | BR-018–019 |
 | Sell a discontinued product with sufficient stock. | Accept. | BR-020–021 |
 | Persist an empty order. | Reject. | BR-023 |
 | Register two lines for the same product. | Accept when stock and other rules are satisfied. | BR-024, BR-034 |
 | Register fractional or negative quantity. | Reject. | BR-027 |
-| Register a zero-quantity line. | Questionnaire permits it; final validation outcome pending clarification. | BR-027 |
-| Apply a discount of 100%. | Accept. | BR-029 |
+| Register a zero-quantity line. | Reject. | BR-027 |
+| Register a line with a positive whole-number quantity and sufficient stock. | Accept, subject to other rules. | BR-027, BR-034 |
+| Apply a discount of 100% to a valid positive-quantity line. | Accept; net line amount is zero and the quantity still counts toward stock requirements. | BR-027, BR-029, BR-034 |
 | Change the catalog price after a sale. | Historical transaction price remains unchanged. | BR-032, BR-051 |
 | Request two lines of 3 units each when only 5 units are available. | Reject or adjust before acceptance. | BR-034 |
 | Assign no carrier to an order. | Reject as a valid persisted order. | BR-041 |
@@ -283,4 +314,6 @@ The scenarios below describe expected business behavior; they are not executed d
 
 ## 14. Review and next steps
 
-The business rules and all questionnaire responses are documented. The unresolved decisions above must be confirmed or explicitly deferred before declaring the relevant modeling requirements final. The next task, **Design conceptual data model**, should represent the agreed domain and its multiplicities without prematurely fixing PostgreSQL-specific types and constraints. Logical and physical modeling will resolve implementation strategies, and the later test task will validate actual database behavior.
+This revision preserves BR-001 through BR-058, appends BR-059 through BR-061, retains all original questionnaire answers, and reconciles the revised supervision and quantity policies with the current conceptual and logical models. It does not claim that all operational decisions are resolved or that any SQL constraints or tests have been implemented.
+
+To close **Design logical data model**, consolidate attribute definitions in the preliminary data dictionary, review the revised diagrams and documentation, and merge the reviewed changes. The next task is **Review database normalization**, evaluating functional dependencies and the first three normal forms against the 12-table logical model. Physical modeling and implementation will then resolve PostgreSQL-specific data types, constraints, transactional validation, and the open operational decisions. Acceptance scenarios in Section 13 are intended test cases, not execution results.
