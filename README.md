@@ -182,6 +182,7 @@ These directories will be introduced as their corresponding deliverables are dev
 | [Source ERP Model Analysis](docs/source-model-analysis.md) | Analysis of the original ERP model, entity inventory, relationships, limitations, and proposed improvements. |
 | [Project Requirements](docs/requirements.md) | Functional and non-functional requirements, project scope, and limitations. |
 | [Business Rules](docs/business-rules.md) | Business behavior, relationship requirements, historical data preservation, validation rules, and open decisions. |
+| [Data Dictionary](docs/data-dictionary.md) | Detailed entity and attribute definitions, logical domains, keys, nullability, uniqueness, relationships, and business rule traceability. |
 
 ## Project Status
 
