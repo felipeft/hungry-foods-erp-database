@@ -2,9 +2,9 @@
 
 A relational database engineering project focused on designing and implementing a PostgreSQL database for a fictional food distribution company.
 
-**Project status:** In development — Conceptual Data Modeling  
+**Project status:** In development — Normalized Logical Model  
 **Database workload:** OLTP (Online Transaction Processing)  
-**Current focus:** Designing the Conceptual Entity-Relationship Diagram
+**Current focus:** Preparing the PostgreSQL physical data model
 
 ## Overview
 
@@ -50,29 +50,31 @@ The project uses three complementary levels of data modeling:
 
 | Model | Purpose | Status |
 | --- | --- | --- |
-| Conceptual | Represent business entities, relationships, cardinality, and optionality independently of database technology. | In progress |
-| Logical | Define attributes, primary and foreign keys, associative entities, and normalized relational structures. | Planned |
+| Conceptual | Represent business entities, relationships, cardinality, and optionality independently of database technology. | Completed |
+| Logical | Define attributes, primary and foreign keys, associative entities, and normalized relational structures. | Completed |
 | Physical | Translate the logical model into PostgreSQL-specific data types, constraints, defaults, and implementation details. | Planned |
 
 ### Conceptual Data Model
 
-The conceptual data model represents the core business entities,
-their relationships, cardinalities, and participation constraints.
+The conceptual data model represents nine business entities and 13 relationships, including their cardinalities and participation constraints.
 
 ![Conceptual Data Model](docs/diagrams/conceptual-data-model.drawio.png)
 
 ### Logical Data Model
 
-The logical data model translates the conceptual model
-into 12 relational entities, defining attributes, primary
-keys, foreign keys, alternate keys, and associative
-relationships.
+The normalized logical model translates the conceptual model into 12 relational entities with 68 attributes, 12 primary keys (including three composite primary keys), two alternate keys, and 16 foreign-key relationships. Six relationships are identifying and ten are non-identifying.
 
 ![Logical Data Model](docs/diagrams/logical-data-model.drawio.png)
 
-### Preliminary Entity Inventory
+### Normalization Review (HF-32)
 
-The following entities have been identified during source model analysis and requirements engineering. The relational design is preliminary and may evolve as cardinalities, normalization, and outstanding business decisions are reviewed.
+All 12 relations were evaluated against the first three normal forms (1NF, 2NF, and 3NF), using their documented candidate keys, data grain and functional dependencies. The approved refinement (NR-001) removes the stored employee status attribute `is_active` and derives active status from the effective `termination_date`. The target logical model satisfies 3NF under the documented business rules and scope assumptions. This is a design-level review, not evidence of implemented constraints or executed database tests.
+
+See the [Normalization Review](docs/normalization-review.md) for the analysis, counterexamples, and physical-design handoff.
+
+### Entity Inventory
+
+The following 12 relations form the normalized logical baseline. Physical-design decisions and unresolved operational rules may still require refinement.
 
 | Entity | Data classification | Purpose |
 | --- | --- | --- |
@@ -85,9 +87,9 @@ The following entities have been identified during source model analysis and req
 | `shippers` | Master | Shipping company registration. |
 | `orders` | Transactional | Order-level commercial and delivery information. |
 | `order_details` | Transactional | Individual order lines, quantities, prices, and discounts. |
-| `employee_supervisors` | Associative | Proposed resolution of the employee supervision relationship. |
-| `product_suppliers` | Associative | Proposed resolution of the many-to-many supplier relationship. |
-| `order_shippers` | Transactional / Associative | Proposed resolution of the many-to-many shipping relationship. |
+| `employee_supervisors` | Associative | Direct employee-supervisor relationships. |
+| `product_suppliers` | Associative | Product-supplier associations. |
+| `order_shippers` | Transactional / Associative | Order-carrier assignments. |
 
 ### Key Design Considerations
 
@@ -95,12 +97,13 @@ The following entities have been identified during source model analysis and req
 - Support for multiple products per order and repeated products on separate order lines.
 - Support for many-to-many relationships involving suppliers, transporters, and employee supervision.
 - Preservation of transaction-specific prices and delivery addresses independently of later master data changes.
+- Employee status derived from effective termination dates, with former employees retained for historical references.
 - Protection of records referenced by historical transactions.
 - Validation of inventory availability, monetary values, quantities, and date consistency.
 
 Some implementation-sensitive rules, including hierarchy cycle prevention, minimum relationship participation, and stock validation, require further review before the physical model is finalized.
 
-Conceptual, logical, and physical diagrams will be published in `docs/diagrams/` as their respective modeling tasks are completed.
+The conceptual and logical diagrams are maintained in `docs/diagrams/` as editable Draw.io files and PNG exports. The physical diagram will be added during physical modeling.
 
 ## Technologies and Tools
 
@@ -134,10 +137,10 @@ The development process emphasizes traceability between business requirements, m
 | Project setup and technical conventions | Completed |
 | Source ERP model analysis | Completed |
 | Requirements engineering and business rules documentation | Completed |
-| Conceptual data modeling | In progress |
-| Logical data modeling | Planned |
-| Normalization review | Planned |
-| Physical data modeling | Planned |
+| Conceptual data modeling | Completed |
+| Logical data modeling | Completed |
+| Normalization review (HF-32) | Completed — design analysis and approved refinement |
+| Physical data modeling | Next |
 | Final database model review | Planned |
 | PostgreSQL schema and database implementation | Planned |
 | Sample data generation and population | Planned |
@@ -148,15 +151,22 @@ The development process emphasizes traceability between business requirements, m
 
 ## Repository Structure
 
-Current repository structure:
+Repository structure for the HF-32 deliverables:
 
 ```text
-hungry-foods/
+hungry-foods-erp-database/
 ├── docs/
+│   ├── diagrams/
+│   │   ├── conceptual-data-model.drawio
+│   │   ├── conceptual-data-model.drawio.png
+│   │   ├── logical-data-model.drawio
+│   │   └── logical-data-model.drawio.png
 │   ├── conventions.md
 │   ├── source-model-analysis.md
 │   ├── requirements.md
-│   └── business-rules.md
+│   ├── business-rules.md
+│   ├── data-dictionary.md
+│   └── normalization-review.md
 └── README.md
 ```
 
@@ -164,7 +174,6 @@ As development progresses, the repository is expected to include the following d
 
 | Directory | Intended contents |
 | --- | --- |
-| `docs/diagrams/` | Editable Draw.io files and exported database diagrams. |
 | `docs/decisions/` | Significant design decisions and their rationale. |
 | `sql/ddl/` | Schema, table, constraint, and index definitions. |
 | `sql/dml/` | Sample data population and data manipulation scripts. |
@@ -183,12 +192,13 @@ These directories will be introduced as their corresponding deliverables are dev
 | [Project Requirements](docs/requirements.md) | Functional and non-functional requirements, project scope, and limitations. |
 | [Business Rules](docs/business-rules.md) | Business behavior, relationship requirements, historical data preservation, validation rules, and open decisions. |
 | [Data Dictionary](docs/data-dictionary.md) | Detailed entity and attribute definitions, logical domains, keys, nullability, uniqueness, relationships, and business rule traceability. |
+| [Normalization Review](docs/normalization-review.md) | Functional dependency analysis, 1NF–3NF assessment, anomaly investigation, and approved structural refinements. |
 
 ## Project Status
 
-The project is currently in the **Database Modeling** phase, working on the **Design conceptual data model** task.
+The project is in the **Database Modeling** phase. Project setup, source model analysis, requirements engineering, conceptual modeling, logical modeling, and the normalization analysis have been completed. HF-32 establishes the approved normalized logical target; its artifact reconciliation and pull-request review must be completed before the baseline is merged.
 
-The initial project setup, source model analysis, and requirements documentation have been completed. The current objective is to represent the identified business entities and their relationships in a conceptual Entity-Relationship Diagram (ERD), including cardinality and mandatory or optional participation.
+The next task is **Design physical data model**, which will translate the normalized logical model into PostgreSQL-specific data types, identity strategies, constraints, defaults, referential actions, and other implementation decisions. Outstanding operational rules remain tracked in the business rules and data dictionary.
 
 The PostgreSQL database environment has been initialized, but the application schema, tables, constraints, sample datasets, and SQL queries are not yet implemented. Database setup and execution instructions will be added once the version-controlled implementation scripts are available.
 
@@ -202,4 +212,3 @@ Although the current project focuses on database engineering and transactional s
 - Business intelligence dashboards and analytical reporting.
 
 These extensions are not part of the current implementation scope.
-
