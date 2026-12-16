@@ -3,8 +3,8 @@
 **Project:** Hungry Foods – ERP Database  
 **Epic:** Database Modeling  
 **Task:** Define business rules and requirements  
-**Status:** Revised logical-model baseline — 37 original questionnaire answers retained; remaining operational decisions tracked below  
-**Revision stage:** Design logical data model
+**Status:** Normalized logical-model target — 37 original questionnaire answers retained; remaining operational decisions tracked below  
+**Revision stage:** HF-32 — Review database normalization
 
 ## 1. Purpose and rule status
 
@@ -20,7 +20,7 @@ Rules are expressed in business terms. Implementation hints and candidate entity
 | Proposed | A suggested default or derived design rule that has not yet been approved. |
 | Adopted | A design decision reflected in the reviewed logical model; not necessarily an explicit questionnaire answer. |
 
-The questionnaire superseded the earlier proposals of one supplier per product, one product line per order-product pair, a single supervisor per employee, and a single shipping company per order. During logical modeling, the CEO self-supervision exception (Q07) and zero-quantity allowance (Q20) were superseded by the revised policies BR-010 and BR-027. The original responses remain in Section 11 for traceability. The reviewed logical model is the structural baseline, not proof of implemented or tested constraints.
+The questionnaire superseded the earlier proposals of one supplier per product, one product line per order-product pair, a single supervisor per employee, and a single shipping company per order. During logical modeling, the CEO self-supervision exception (Q07) and zero-quantity allowance (Q20) were superseded by the revised policies BR-010 and BR-027. The original responses remain in Section 11 for traceability. The normalization review (HF-32) further refines BR-054 by adopting effective termination as the sole basis for derived employment status (NR-001). See [Normalization Review](normalization-review.md). The normalized logical target is a structural baseline, not proof of implemented or tested constraints.
 
 ## 2. Customers and countries
 
@@ -46,7 +46,7 @@ The questionnaire superseded the earlier proposals of one supplier per product, 
 
 The age rule is a fictional business requirement, evaluated at hiring rather than using the employee's current age. It does not establish employment-law compliance.
 
-Multiple direct supervisors are represented by `employee_supervisors`, with `employee_id` and `supervisor_id` both referencing `employees.employee_id`. The composite primary key prevents duplicate reporting associations. The CEO has no supervisor association in the employee role; this is not represented by a self-reference or a null foreign key. The hierarchy is a directed acyclic graph (DAG), allowing multiple supervisors without cycles. Both diagrams retain general optional-many participation; the minimum for active non-CEO employees is conditional and must be enforced separately. The method for identifying the CEO, ensuring the intended single top-level role, and handling inactive supervisors and historical associations remains to be specified (OD-007 and OD-009). A foreign key alone cannot enforce these policies.
+Multiple direct supervisors are represented by `employee_supervisors`, with `employee_id` and `supervisor_id` both referencing `employees.employee_id`. The composite primary key prevents duplicate reporting associations. The CEO has no supervisor association in the employee role; this is not represented by a self-reference or a null foreign key. The hierarchy is a directed acyclic graph (DAG), allowing multiple supervisors without cycles. Both diagrams retain general optional-many participation; the minimum for active non-CEO employees is conditional and must be enforced separately. The method for identifying the CEO, ensuring the intended single top-level role, and handling inactive supervisors and historical associations remains to be specified (OD-007 and OD-009). A foreign key alone cannot enforce these policies. For BR-010, active employment is determined by the absence of an effective termination date under BR-054; the normalized model does not store an independent active-status Boolean.
 
 ## 4. Products, categories, suppliers, and inventory
 
@@ -155,11 +155,13 @@ The logical model uses `countries.country_code` as a natural primary key and `co
 | --- | --- | --- | --- |
 | BR-052 | A product associated with historical orders must not be deleted. | Q32 | Confirmed |
 | BR-053 | A customer who has placed an order must not be deleted. | Q33 | Confirmed |
-| BR-054 | An employee who leaves the company is marked inactive rather than deleted. | Q34 | Confirmed |
+| BR-054 | An employee who leaves the company must be retained rather than deleted, and the effective employment termination date must be recorded. An employee is active if and only if no effective termination date has been recorded. Employment status is derived and is not stored as an independent attribute. Scheduled future termination dates and temporary inactivity states are outside the current scope. | Q34; HF-32 normalization refinement (NR-001) | Confirmed |
 | BR-055 | A category with associated products must not be deleted. | Q35 | Confirmed |
 | BR-056 | An order that has already been dispatched must not be deleted. | Q36 | Confirmed |
 | BR-057 | When an order is eligible for deletion, all its associated order lines must be deleted with it. | Q37 | Confirmed |
 | BR-058 | Carrier assignments of an eligible deleted order should also be removed, and any reserved stock should be released according to the eventual stock policy. | Q37; Q25–Q27 | Proposed |
+
+Under BR-054, `employees.termination_date` is optional for an active employee and records only an effective departure when present. It must not precede the hiring date or represent a future scheduled departure. Active status is derived as `termination_date IS NULL`; the former stored `is_active` attribute is removed under NR-001. Former employees remain available to existing historical references. Rehire semantics, supervisor eligibility and new order assignment policies for former employees remain open (OD-007). Temporary suspension, leave and other independent inactivity states are not modeled.
 
 The questionnaire does not explicitly define when an undispatched order is eligible for deletion, whether cancellation is a separate state, or how other historical relationships behave. Do not infer that every undispatched order can be removed without further validation.
 
@@ -196,8 +198,9 @@ These are business multiplicities, not final DDL. `0..*` means zero or many, `1.
 | Mandatory related records on both sides | Plan atomic creation and cross-record validation of minimum cardinality. |
 | Stock checks with repeated products | Validate total quantities by product and protect allocation against concurrent orders. |
 | Historical preservation | Separate catalog and transaction facts, retain referenced historical entities, and evaluate deletion restrictions. |
+| Effective employee termination (NR-001) | Retain `termination_date`; remove the stored `is_active` attribute and derive active status from the absence of effective termination. |
 
-The reviewed logical model contains 12 tables and 16 foreign key relationships: `countries`, `categories`, `customers`, `employees`, `suppliers`, `products`, `shippers`, `orders`, `order_details`, `employee_supervisors`, `product_suppliers`, and `order_shippers`. The conceptual model contains nine entities and 13 relationships. See [conceptual model](diagrams/conceptual-data-model.drawio) and [logical model](diagrams/logical-data-model.drawio).
+The normalized logical target contains 12 tables, 68 attributes and 16 foreign-key relationships: `countries`, `categories`, `customers`, `employees`, `suppliers`, `products`, `shippers`, `orders`, `order_details`, `employee_supervisors`, `product_suppliers`, and `order_shippers`. The conceptual model contains nine entities and 13 relationships. See [conceptual model](diagrams/conceptual-data-model.drawio) and [logical model](diagrams/logical-data-model.drawio).
 
 The six identifying relationships belong to the three composite-key association tables; the remaining ten are non-identifying. The following cardinalities apply to the associative tables after resolving the conceptual many-to-many relationships:
 
@@ -210,11 +213,11 @@ The six identifying relationships belong to the three composite-key association 
 | `orders` | `order_shippers.order_id` | 1 | 1..* |
 | `shippers` | `order_shippers.shipper_id` | 1 | 0..* |
 
-The model includes order-level delivery attributes, a separate transaction unit price in order lines, `is_active` and `termination_date` for employees, and `is_discontinued` for products. Attribute-level domains, nullability, and uniqueness are to be consolidated in the data dictionary. PostgreSQL types, defaults, constraints and enforcement strategies are not finalized. The baseline remains subject to normalization and physical-model review.
+The normalized model includes order-level delivery attributes, a separate transaction unit price in order lines, `termination_date` for employees, and `is_discontinued` for products. Active employment is derived rather than stored (NR-001). Attribute-level domains, nullability and uniqueness are documented in the [Data Dictionary](data-dictionary.md). The [Normalization Review](normalization-review.md) evaluates the 12 relations against 1NF, 2NF and 3NF. PostgreSQL types, defaults, constraints and enforcement strategies remain subject to physical design.
 
 ## 11. Questionnaire traceability
 
-All 37 original responses are retained here. Q07 and Q20 are explicitly superseded by later decisions; the historical answers are not the active requirements. Interpretations marked for clarification are not treated as additional approved requirements.
+All 37 original responses are retained here. Q07 and Q20 are explicitly superseded by later decisions; Q34 is refined by HF-32 (NR-001) without changing its original answer. Historical answers must be interpreted using the current rules. Interpretations marked for clarification are not treated as additional approved requirements.
 
 | Question | Answer | Recorded meaning | Rule(s) |
 | --- | --- | --- | --- |
@@ -251,7 +254,7 @@ All 37 original responses are retained here. Q07 and Q20 are explicitly supersed
 | Q31 | Yes | International delivery destination permitted. | BR-047 |
 | Q32 | No | Historical products cannot be deleted. | BR-052 |
 | Q33 | No | Customers with orders cannot be deleted. | BR-053 |
-| Q34 | Mark inactive only | Former employees retained. | BR-054 |
+| Q34 | Mark inactive only | Original: former employees retained and marked inactive. Refined in HF-32: record effective termination and derive inactivity without a stored status flag. | BR-054 |
 | Q35 | No | Populated categories cannot be deleted. | BR-055 |
 | Q36 | No | Dispatched orders cannot be deleted. | BR-056 |
 | Q37 | Yes | Delete lines with an eligible deleted order. | BR-057 |
@@ -268,7 +271,7 @@ Resolved policy decisions and adopted modeling assumptions are distinguished fro
 | OD-004 | Multi-carrier semantics | Baseline adopted; operational details open | The current model uses carrier assignments and order-level dispatch date and freight total. Confirm dispatch semantics, including the treatment of partial dispatches, before implementation. |
 | OD-005 | Inventory accounting | Open | Define when stock is reserved or deducted, how repeated-line quantities are aggregated, and how cancellation or deletion releases stock. Prevent concurrent over-allocation. |
 | OD-006 | Price and discount boundaries | Open | Confirm positive transaction unit price, inclusive 0–100% discount range, currency, rounding, and historical correction rules. |
-| OD-007 | Record lifecycle | Open | Define deletion eligibility for undispatched orders, cancellation behavior, supplier removal, former supervisor handling, whether inactive employees can supervise or receive new assignments, and retention of historical associations. |
+| OD-007 | Record lifecycle | Partially resolved | NR-001 resolves employee-status derivation: effective termination is the sole cause of inactivity in the current scope. Define rehire semantics, effective-date validation, deletion eligibility for undispatched orders, cancellation, supplier removal, former supervisor handling, inactive employee assignment eligibility, and historical association retention. |
 | OD-008 | Reference data and required attributes | Partially resolved | Country references for employees, carriers and suppliers are mandatory in the baseline. Confirm country code format, country/category name comparison, packaging semantics, and remaining attribute-level optionality in the data dictionary. |
 | OD-009 | CEO identification | Open | Specify how the CEO role is identified unambiguously and how the intended single active top-level role is maintained, including succession and initial data population. |
 
@@ -307,13 +310,17 @@ The scenarios below describe expected business behavior; they are not executed d
 | Register zero freight or a destination in another valid country. | Accept. | BR-043, BR-047 |
 | Register negative freight or dispatch before the order date. | Reject. | BR-044, BR-046 |
 | Delete a product or customer referenced by historical orders. | Reject. | BR-052–053 |
-| Record an employee's departure. | Mark inactive and retain the record. | BR-054 |
+| Register an employee without an effective termination date. | Derived active status is true. | BR-054 |
+| Record an employee's effective departure. | Retain the employee, record the effective termination date, and derive active status as false. | BR-054 |
+| Record a future scheduled termination or a termination before hiring as an effective departure. | Reject under the approved effective-termination policy. | BR-054 |
+| Attempt to store a separate employee active-status flag. | Not applicable to the normalized relation; status is derived. | BR-054; NR-001 |
+| Reference a former employee from an existing historical order. | Preserve the employee record and the historical reference. | BR-054, BR-008 |
 | Delete a populated category. | Reject. | BR-055 |
 | Delete an already dispatched order. | Reject. | BR-056 |
 | Delete an order whose deletion is permitted. | Remove all related order lines. | BR-057 |
 
 ## 14. Review and next steps
 
-This revision preserves BR-001 through BR-058, appends BR-059 through BR-061, retains all original questionnaire answers, and reconciles the revised supervision and quantity policies with the current conceptual and logical models. It does not claim that all operational decisions are resolved or that any SQL constraints or tests have been implemented.
+This revision preserves all 61 business rule identifiers and the 37 original questionnaire answers. It retains the revised supervision and quantity policies and reconciles BR-054 with the approved HF-32 normalization finding NR-001. It does not claim that all operational decisions are resolved or that any SQL constraints or tests have been implemented.
 
-To close **Design logical data model**, consolidate attribute definitions in the preliminary data dictionary, review the revised diagrams and documentation, and merge the reviewed changes. The next task is **Review database normalization**, evaluating functional dependencies and the first three normal forms against the 12-table logical model. Physical modeling and implementation will then resolve PostgreSQL-specific data types, constraints, transactional validation, and the open operational decisions. Acceptance scenarios in Section 13 are intended test cases, not execution results.
+To close **HF-32 — Review database normalization**, reconcile the updated logical diagram and its export, the data dictionary, this document, the README and the normalization review, then review and merge the changes. The next task is **Design physical data model**. Physical modeling and implementation will resolve PostgreSQL-specific data types, constraints, transactional validation, and open operational decisions. Acceptance scenarios in Section 13 are intended test cases, not execution results.

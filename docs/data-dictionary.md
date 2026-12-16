@@ -3,13 +3,13 @@
 **Project:** Hungry Foods – ERP Database  
 **Epic:** Database Modeling  
 **Task:** Design logical data model  
-**Status:** Preliminary logical-model baseline — pending normalization and physical design
+**Status:** HF-32 normalized logical-model target — pending final artifact reconciliation and physical design
 
 ## 1. Purpose and scope
 
 This dictionary defines the meaning, grain, logical domains, keys, required attributes, uniqueness and business-rule traceability of the 12 relational entities in the Hungry Foods transactional database. It accompanies the [Logical Data Model](diagrams/logical-data-model.drawio), [Conceptual Data Model](diagrams/conceptual-data-model.drawio), [Business Rules](business-rules.md), [Project Requirements](requirements.md) and [Project Conventions](conventions.md).
 
-The attribute inventory and key roles match the reviewed logical Draw.io model. Required/optional attributes follow the modeling exercises and the revised business rules; exercise-level assumptions are explicitly distinguished from approved business requirements. This is not a physical schema or evidence that any constraint has been implemented or tested.
+The attribute inventory and key roles describe the approved normalized logical target, including NR-001 (see [Normalization Review](normalization-review.md)). The updated Draw.io model must be reconciled against this inventory before merge. Required/optional attributes follow the modeling exercises and the revised business rules; exercise-level assumptions are explicitly distinguished from approved business requirements. This is not a physical schema or evidence that any constraint has been implemented or tested.
 
 ## 2. Reading conventions
 
@@ -36,7 +36,7 @@ All identifiers use English snake_case. Identifier domains used in referencing c
 | `countries` | Reference Data | One country or territory in the reference catalog. | 2 |
 | `categories` | Reference Data | One product category. | 3 |
 | `customers` | Master Data | One registered customer. | 10 |
-| `employees` | Master Data | One registered employee. | 15 |
+| `employees` | Master Data | One registered employee. | 14 |
 | `shippers` | Master Data | One shipping company. | 4 |
 | `suppliers` | Master Data | One supplier. | 4 |
 | `products` | Master Data | One registered product. | 7 |
@@ -46,7 +46,7 @@ All identifiers use English snake_case. Identifier domains used in referencing c
 | `product_suppliers` | Associative Entity | One association between a product and a supplier. | 2 |
 | `order_shippers` | Transactional Data / Associative Entity | One association between an order and a shipping company. | 2 |
 
-**Model totals:** 12 tables, 69 attributes (counted per table), 12 primary keys, 2 alternate keys, and 16 foreign-key relationships. Three primary keys are composite; eight are surrogate and one is natural.
+**Model totals:** 12 tables, 68 attributes (counted per table), 12 primary keys, 2 alternate keys, and 16 foreign-key relationships. Three primary keys are composite; eight are surrogate and one is natural.
 
 ## 4. Attribute definitions
 
@@ -124,8 +124,7 @@ All identifiers use English snake_case. Identifier domains used in referencing c
 | `job_title` | Current job title of the employee. | Role text | — | Yes | No | Logical exercise; OD-009 |
 | `birth_date` | Employee date of birth. | Calendar date | — | Yes | No | BR-011–012 |
 | `hire_date` | Date on which the employee was hired. | Calendar date | — | Yes | No | BR-011–012 |
-| `termination_date` | Employment termination date, when recorded. | Calendar date | — | No | No | BR-054; logical exercise |
-| `is_active` | Indicates whether the employee is currently active. | Boolean status | — | Yes | No | BR-054 |
+| `termination_date` | Effective employment termination date; absent for an active employee. Scheduled future terminations are outside scope. | Effective calendar date | — | No | No | BR-054; NR-001 |
 | `address` | Employee registered street address. | Address text | — | No | No | Logical exercise |
 | `city` | City of the registered address. | Place name | — | No | No | Logical exercise |
 | `region` | State, province or comparable administrative region. | Place name | — | No | No | Logical exercise |
@@ -134,7 +133,7 @@ All identifiers use English snake_case. Identifier domains used in referencing c
 | `phone` | Employee contact telephone number. | Telephone text | — | No | No | Logical exercise |
 | `phone_extension` | Telephone extension, if applicable. | Telephone extension text | — | No | No | Logical exercise |
 
-**Design notes:** Hiring must not precede birth; age at hiring must be at least 16 under the fictional business rule. Former employees are retained and marked inactive (BR-054). Both termination_date and is_active are retained in the baseline; their precise relationship, date consistency, rehire semantics and possible derivation must be reviewed in normalization/physical modeling (OD-007). No direct supervisor FK is stored here. Supervisor associations reside in employee_supervisors. CEO identification cannot be assumed to be guaranteed by free-text job_title (OD-009).
+**Design notes:** Hiring must not precede birth; age at hiring must be at least 16 under the fictional business rule. Former employees are retained and their effective termination date is recorded (BR-054; NR-001). Active status is derived as `termination_date IS NULL`; no independent status Boolean is stored. Effective termination must not precede hiring or be scheduled in the future. Temporary inactivity states are outside scope; rehire and former-employee assignment policies remain open (OD-007). No direct supervisor FK is stored here. Supervisor associations reside in employee_supervisors. CEO identification cannot be assumed to be guaranteed by free-text job_title (OD-009).
 
 ### 4.5. `shippers`
 
@@ -318,7 +317,7 @@ The general 0..N reporting multiplicity is restricted by BR-010: zero direct sup
 | --- | --- | --- |
 | Minimum participation | A valid order has at least one line and carrier; products have suppliers, and categories and suppliers cannot remain unassociated. The atomic operation design is still open. | BR-014–016, BR-023, BR-035, BR-041; OD-003 |
 | Organizational hierarchy | No self-supervision or cycles; CEO has no supervisor; other active employees require at least one direct supervisor. Multiple supervisors are allowed. | BR-009–010; OD-001, OD-007, OD-009 |
-| Employment dates and status | Age at hiring is at least 16; hiring does not precede birth; former employees remain registered and inactive. Status/date consistency policy requires review. | BR-011–012, BR-054 |
+| Employment dates and status | Age at hiring is at least 16; hiring does not precede birth; former employees remain registered with an effective termination date; active status is derived. Effective-date validation and rehire policy remain for physical design. | BR-011–012, BR-054 |
 | Catalog and inventory | Positive catalog price, non-negative available stock; discontinued products may still be sold with sufficient stock. | BR-018–021 |
 | Order quantities | Each line contains positive whole units; aggregate repeated product lines before comparing with available stock. Concurrent allocation must not overdraw stock. | BR-024–027, BR-034–036; OD-005 |
 | Sales pricing | Store transaction price and percentage discount independently of current catalog price; a 100% discount is allowed. Exact price bounds and percentage encoding are open. | BR-028–033, BR-051; OD-006 |
@@ -339,7 +338,7 @@ These are expected behaviors, not SQL constraint specifications. Cross-row and c
 | Order merchandise total | Sum of net line amounts | Derived; order-level freight is separate. Final total and tax treatment are not defined. |
 | Units sold | Aggregate quantities of qualifying transaction lines | Derived after order lifecycle/reporting policy is defined. Not stored in products. |
 | Registered versus delivery address | `customers` registration attributes versus `orders.delivery_*` | Different facts at different grains; preserve historical destinations. |
-| Employment status | `employees.is_active` and `termination_date` | Both retained provisionally; review derivability and consistency during normalization. |
+| Employment status | `employees.termination_date IS NULL` | Derived under BR-054 and NR-001; no independently stored Boolean. |
 
 ## 8. Open decisions and physical-design handoff
 
@@ -351,24 +350,24 @@ The supervision and quantity policies are resolved (OD-001 and OD-002). The foll
 | OD-004 | Multi-carrier semantics | Confirm meaning of order-level dispatch date and freight; evaluate whether partial dispatches require a new entity. |
 | OD-005 | Inventory accounting | Define reservation, deduction, release, cancellation and concurrent allocation semantics. |
 | OD-006 | Pricing | Confirm transaction price bounds, discount bounds/encoding, currency, precision, rounding and correction policy. |
-| OD-007 | Lifecycle | Define deletion eligibility, cancellation, inactive employee assignments, supplier and hierarchy retention, and employment-status consistency. |
+| OD-007 | Lifecycle | Define deletion eligibility, cancellation, inactive employee assignments, supplier and hierarchy retention, effective termination date validation, and rehire semantics. |
 | OD-008 | Reference and attribute domains | Confirm country code format, name comparison, packaging description, text validity and exercise-level nullability assumptions (including international postal codes). |
 | OD-009 | CEO identity | Define unambiguous CEO identification, top-level role uniqueness, succession and initial population. |
 
-Physical design will select PostgreSQL data types, lengths, numerical precision and scale, identity strategies, defaults, named constraints, referential actions and indexes. The requirement that quantities are whole numbers must be enforced without silently accepting fractional input through coercion. The normalization review may change the logical model; corresponding dictionary and diagram changes must be versioned together.
+Physical design will select PostgreSQL data types, lengths, numerical precision and scale, identity strategies, defaults, named constraints, referential actions and indexes. The requirement that quantities are whole numbers must be enforced without silently accepting fractional input through coercion. The approved normalization refinement removes the stored employee status attribute; corresponding dictionary and diagram changes must be versioned together.
 
 ## 9. Review and acceptance
 
 | Check | Result |
 | --- | --- |
 | Entity inventory | 12 tables documented. |
-| Attribute inventory | 69 attributes reconciled against the reviewed Draw.io model. |
+| Attribute inventory | 68 attributes in the approved target; final diagram reconciliation pending. |
 | Primary and alternate keys | 12 primary keys and 2 alternate keys documented. |
 | Foreign keys | 16 relationships documented, including both employee roles. |
 | Composite uniqueness | All three associative primary-key combinations documented; component attributes are not individually unique. |
 | Logical domains and required attributes | Documented as the preliminary baseline. |
 | Business-rule traceability | Rule identifiers and outstanding decisions linked to the relevant attributes and relationships. |
 | PostgreSQL implementation and tests | Not performed; outside this task. |
-| Normalization | Pending the next task, Review database normalization. |
+| Normalization | Reviewed in HF-32; approved target satisfies 1NF–3NF under documented assumptions. See NR-001. |
 
 This dictionary is ready for repository review alongside the conceptual and logical diagrams and the revised business rules. It must be updated when subsequent modeling decisions are approved.
