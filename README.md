@@ -1,157 +1,139 @@
-# Hungry Foods — ERP Database
+# Hungry Foods: ERP Database
 
-A relational database engineering project focused on designing and implementing a PostgreSQL database for a fictional food distribution company.
+A PostgreSQL database project for a fictional food distribution company. It models the transactional data used by an ERP: customer records, employees, products, suppliers, inventory, sales orders and shipping.
 
-**Project status:** In development — Normalized Logical Model  
-**Database workload:** OLTP (Online Transaction Processing)  
-**Current focus:** Preparing the PostgreSQL physical data model
+**Status:** Database modeling, physical design review (HF-33)  
+**Workload:** OLTP  
+**Database:** PostgreSQL, application schema `erp`
 
 ## Overview
 
-Hungry Foods simulates the data layer of an Enterprise Resource Planning (ERP) system for a food distribution company. The project aims to support the company's core business operations, including customer and employee management, product catalogs, suppliers, inventory, sales orders, pricing, shipping, and delivery information.
+The project began with an existing ERP diagram. Instead of copying its structure directly, I analyzed the original model, identified its limitations and documented the business requirements. The resulting design supports multiple suppliers per product, multiple carriers per order and multiple supervisors per employee.
 
-Rather than simply implementing an existing database diagram, the project follows a structured Database Development Life Cycle (DDLC), starting with the analysis of a reference ERP model, requirements engineering, and business rule definition before progressing through conceptual, logical, and physical data modeling, database implementation, testing, and performance optimization.
+The objective is to practice the full database development life cycle, from requirements engineering and data modeling to SQL implementation, integrity testing and performance analysis.
 
-The main goal is to demonstrate how business requirements can be translated into a reliable, normalized, maintainable, and well-documented relational database.
-
-## Project Objectives
-
-- Analyze an existing ERP data model and identify structural limitations and improvement opportunities.
-- Define functional and non-functional requirements and document business rules.
-- Design conceptual, logical, and physical data models.
-- Apply relational database design principles and review normalization up to Third Normal Form (3NF).
-- Implement a PostgreSQL database using version-controlled SQL scripts.
-- Enforce data integrity through keys, constraints, and transactional validation.
-- Preserve historical sales information, including prices, discounts, and delivery addresses.
-- Develop representative datasets and test business rules and database integrity.
-- Evaluate query performance and implement indexes based on actual access patterns.
-- Develop SQL queries and views to support business analysis.
-- Document design decisions and maintain a reproducible development workflow.
-
-## Business Context and Scope
-
-The database is intended to represent the following business domains:
+## Scope
 
 | Domain | Responsibilities |
 | --- | --- |
-| Customer Management | Customer registration, contact information, addresses, and geographic references. |
-| Employee Management | Employee registration, employment information, organizational hierarchy, and order responsibility. |
-| Product Management | Product catalogs, categories, current prices, inventory, and discontinued products. |
-| Supplier Management | Supplier registration and associations between products and multiple suppliers. |
-| Sales and Orders | Order registration, individual order lines, quantities, historical prices, and discounts. |
-| Shipping and Delivery | Shipping companies, order transportation, freight costs, shipping dates, and delivery destinations. |
-| Reference Data | Standardized geographic information and product classification. |
+| Customer management | Registration, contact information and geographic references. |
+| Employee management | Employment records, reporting relationships and order responsibility. |
+| Product management | Categories, current prices, stock and discontinued products. |
+| Supplier management | Supplier records and product sourcing relationships. |
+| Sales | Orders, order lines, quantities, prices and percentage discounts. |
+| Shipping | Carrier assignments, freight, dispatch date and delivery destination. |
+| Reference data | Country codes and product categories. |
 
-The current version focuses on the relational database layer. A graphical interface, REST API, authentication system, payment processing, tax calculation engine, automated ETL pipelines, and analytical data warehouse are outside the current scope.
+The project focuses on the database layer. An application interface, REST API, payments, tax calculation, ETL pipelines and a data warehouse are outside the current scope.
 
-## Data Modeling
-
-The project uses three complementary levels of data modeling:
+## Data model
 
 | Model | Purpose | Status |
 | --- | --- | --- |
-| Conceptual | Represent business entities, relationships, cardinality, and optionality independently of database technology. | Completed |
-| Logical | Define attributes, primary and foreign keys, associative entities, and normalized relational structures. | Completed |
-| Physical | Translate the logical model into PostgreSQL-specific data types, constraints, defaults, and implementation details. | Planned |
+| Conceptual | Business entities, relationships and cardinalities. | Completed |
+| Logical | Attributes, keys, associative entities and normalization. | Completed |
+| Physical | PostgreSQL types, defaults, identity columns, constraints, referential actions and indexing candidates. | Ready for review (HF-33) |
 
-### Conceptual Data Model
+### Conceptual data model
 
-The conceptual data model represents nine business entities and 13 relationships, including their cardinalities and participation constraints.
+The conceptual model contains nine business entities and 13 relationships.
 
 ![Conceptual Data Model](docs/diagrams/conceptual-data-model.drawio.png)
 
-### Logical Data Model
+### Logical data model
 
-The normalized logical model translates the conceptual model into 12 relational entities with 68 attributes, 12 primary keys (including three composite primary keys), two alternate keys, and 16 foreign-key relationships. Six relationships are identifying and ten are non-identifying.
+The normalized logical model contains 12 tables and 68 attributes. During HF-32, all relations were reviewed against 1NF, 2NF and 3NF. The independent employee status flag was removed (NR-001); active employment is now derived from the absence of an effective termination date.
 
 ![Logical Data Model](docs/diagrams/logical-data-model.drawio.png)
 
-### Normalization Review (HF-32)
+[Normalization review](docs/normalization-review.md)
 
-All 12 relations were evaluated against the first three normal forms (1NF, 2NF, and 3NF), using their documented candidate keys, data grain and functional dependencies. The approved refinement (NR-001) removes the stored employee status attribute `is_active` and derives active status from the effective `termination_date`. The target logical model satisfies 3NF under the documented business rules and scope assumptions. This is a design-level review, not evidence of implemented constraints or executed database tests.
+### Physical data model
 
-See the [Normalization Review](docs/normalization-review.md) for the analysis, counterexamples, and physical-design handoff.
+The physical model preserves the normalized structure and defines its PostgreSQL-specific representation.
 
-### Entity Inventory
+![Physical Data Model](docs/diagrams/physical-data-model.drawio.png)
 
-The following 12 relations form the normalized logical baseline. Physical-design decisions and unresolved operational rules may still require refinement.
+| Specification | Count |
+| --- | ---: |
+| Tables | 12 |
+| Columns | 68 |
+| Mandatory columns | 49 |
+| Nullable columns | 19 |
+| Primary keys | 12 |
+| Foreign keys | 16 |
+| Alternate keys | 2 |
+| Composite primary keys | 3 |
+| Identity columns | 8 |
+| Explicit defaults | 3 |
+| Baseline check conditions | 11 |
+| Automatic indexes (PK and UNIQUE) | 14 |
+| Additional FK indexing candidates | 13 |
 
-| Entity | Data classification | Purpose |
-| --- | --- | --- |
-| `countries` | Reference | Standardized country information. |
-| `categories` | Reference | Product classification. |
-| `customers` | Master | Customer registration and contact information. |
-| `employees` | Master | Employee registration and organizational information. |
-| `suppliers` | Master | Product supplier registration. |
-| `products` | Master | Product catalogs, current prices, and inventory information. |
-| `shippers` | Master | Shipping company registration. |
-| `orders` | Transactional | Order-level commercial and delivery information. |
-| `order_details` | Transactional | Individual order lines, quantities, prices, and discounts. |
-| `employee_supervisors` | Associative | Direct employee-supervisor relationships. |
-| `product_suppliers` | Associative | Product-supplier associations. |
-| `order_shippers` | Transactional / Associative | Order-carrier assignments. |
+Surrogate identifiers use `INTEGER GENERATED ALWAYS AS IDENTITY`. Prices and freight use `NUMERIC(12,2)`; percentage discounts use `NUMERIC(5,2)`. Country codes use ISO 3166-1 alpha-3. Referential actions restrict deletion by default, with cascading deletion limited to the lines and carrier associations of an eligible deleted order. Indexing candidates will be evaluated against an actual workload.
 
-### Key Design Considerations
+[Physical design specification](docs/physical-design.md)
 
-- Separation of order-level and order-line data to preserve their distinct granularities.
-- Support for multiple products per order and repeated products on separate order lines.
-- Support for many-to-many relationships involving suppliers, transporters, and employee supervision.
-- Preservation of transaction-specific prices and delivery addresses independently of later master data changes.
-- Employee status derived from effective termination dates, with former employees retained for historical references.
-- Protection of records referenced by historical transactions.
-- Validation of inventory availability, monetary values, quantities, and date consistency.
+### Table inventory
 
-Some implementation-sensitive rules, including hierarchy cycle prevention, minimum relationship participation, and stock validation, require further review before the physical model is finalized.
-
-The conceptual and logical diagrams are maintained in `docs/diagrams/` as editable Draw.io files and PNG exports. The physical diagram will be added during physical modeling.
-
-## Technologies and Tools
-
-| Technology | Purpose |
+| Table | Data classification |
 | --- | --- |
-| PostgreSQL | Relational database management system (RDBMS). |
-| SQL | Schema definition, data manipulation, queries, integrity validation, and performance analysis. |
-| pgAdmin 4 | Database administration and interactive SQL development. |
-| Draw.io (diagrams.net) | Conceptual, logical, and physical data modeling using Crow's Foot notation. |
-| Jira | Kanban-based project management, task tracking, and acceptance criteria. |
-| Git | Version control and task-based branching. |
-| GitHub | Repository hosting, documentation, and pull request reviews. |
-| Markdown | Technical documentation and design decision records. |
+| `countries` | Reference |
+| `categories` | Reference |
+| `customers` | Master |
+| `employees` | Master |
+| `shippers` | Master |
+| `suppliers` | Master |
+| `products` | Master |
+| `orders` | Transactional |
+| `order_details` | Transactional |
+| `employee_supervisors` | Associative |
+| `product_suppliers` | Associative |
+| `order_shippers` | Associative / Transactional |
 
-## Development Methodology
+### Design decisions
 
-Development follows a structured DDLC supported by a Kanban workflow in Jira. Work is organized into Epics and Tasks, with defined deliverables and acceptance criteria.
+- A single order can contain multiple lines of the same product, with independent quantities, transaction prices and discounts.
+- Historical line prices and order delivery addresses do not change when master data changes.
+- Former employees and products referenced by historical orders are protected from improper deletion.
+- Supplier, carrier and reporting relationships are represented by associative tables with composite primary keys.
+- Minimum participation, organizational cycles, stock allocation and conditional deletion require validation beyond ordinary foreign keys and row-level checks.
 
-The task lifecycle is:
+Operational details such as inventory accounting, cancellation, CEO identification, currency, rounding and international postal code requirements remain in the [decision register](docs/business-rules.md#12-decision-register-resolved-and-outstanding-items). They must be addressed before the affected implementation and tests.
 
-`To Do → In Progress → In Review → Done`
+## Tools and workflow
 
-Repository changes are organized into task-specific branches, documented with Conventional Commits and Jira ticket identifiers, reviewed through pull requests, and merged into the `main` branch after validation.
-
-The development process emphasizes traceability between business requirements, modeling decisions, SQL implementation, and validation tests.
-
-## Project Roadmap
-
-| Phase / Milestone | Status |
+| Tool | Use |
 | --- | --- |
-| Project setup and technical conventions | Completed |
+| PostgreSQL | Relational database |
+| SQL | Schema definition, data manipulation, queries and tests |
+| pgAdmin 4 | Local database administration |
+| Draw.io | ER diagrams using Crow's Foot notation |
+| Jira | Kanban board and task tracking |
+| Git / GitHub | Version control, task branches and pull requests |
+
+The project follows a task-based workflow in Jira: To Do, In Progress, In Review, Done. Each repository change is associated with a Jira ticket, developed in a dedicated branch and reviewed in a pull request. Naming conventions and the Definition of Done are described in [conventions.md](docs/conventions.md).
+
+## Roadmap
+
+| Phase | Status |
+| --- | --- |
+| Project setup and conventions | Completed |
 | Source ERP model analysis | Completed |
-| Requirements engineering and business rules documentation | Completed |
+| Requirements and business rules | Completed |
 | Conceptual data modeling | Completed |
 | Logical data modeling | Completed |
-| Normalization review (HF-32) | Completed — design analysis and approved refinement |
-| Physical data modeling | Next |
-| Final database model review | Planned |
-| PostgreSQL schema and database implementation | Planned |
-| Sample data generation and population | Planned |
-| Data integrity and business rule testing | Planned |
-| Indexing and query performance optimization | Planned |
-| Business queries, views, and analytical exploration | Planned |
-| Final technical documentation | Planned |
+| Normalization review (HF-32) | Completed |
+| Physical data modeling (HF-33) | Ready for review |
+| Final database model review | Next |
+| PostgreSQL schema and table implementation | Planned |
+| Sample data generation and loading | Planned |
+| Integrity and business rule testing | Planned |
+| Indexing and query optimization | Planned |
+| Business queries and views | Planned |
+| Final documentation | Planned |
 
-## Repository Structure
-
-Repository structure for the HF-32 deliverables:
+## Repository structure
 
 ```text
 hungry-foods-erp-database/
@@ -160,55 +142,37 @@ hungry-foods-erp-database/
 │   │   ├── conceptual-data-model.drawio
 │   │   ├── conceptual-data-model.drawio.png
 │   │   ├── logical-data-model.drawio
-│   │   └── logical-data-model.drawio.png
+│   │   ├── logical-data-model.drawio.png
+│   │   ├── physical-data-model.drawio
+│   │   └── physical-data-model.drawio.png
 │   ├── conventions.md
 │   ├── source-model-analysis.md
 │   ├── requirements.md
 │   ├── business-rules.md
 │   ├── data-dictionary.md
-│   └── normalization-review.md
+│   ├── normalization-review.md
+│   └── physical-design.md
 └── README.md
 ```
 
-As development progresses, the repository is expected to include the following directories:
-
-| Directory | Intended contents |
-| --- | --- |
-| `docs/decisions/` | Significant design decisions and their rationale. |
-| `sql/ddl/` | Schema, table, constraint, and index definitions. |
-| `sql/dml/` | Sample data population and data manipulation scripts. |
-| `sql/queries/` | Business-oriented SQL queries and analytical examples. |
-| `sql/views/` | Reusable database views. |
-| `tests/` | SQL scripts for integrity and business rule validation. |
-
-These directories will be introduced as their corresponding deliverables are developed.
+The tree describes the HF-33 deliverables. SQL scripts will be added under `sql/ddl/`, `sql/dml/`, `sql/queries/` and `sql/views/`, with validation scripts under `tests/`, when their respective tasks are carried out.
 
 ## Documentation
 
-| Document | Description |
+| Document | Contents |
 | --- | --- |
-| [Project Conventions](docs/conventions.md) | Naming conventions, SQL standards, repository organization, Git workflow, and Definition of Done. |
-| [Source ERP Model Analysis](docs/source-model-analysis.md) | Analysis of the original ERP model, entity inventory, relationships, limitations, and proposed improvements. |
-| [Project Requirements](docs/requirements.md) | Functional and non-functional requirements, project scope, and limitations. |
-| [Business Rules](docs/business-rules.md) | Business behavior, relationship requirements, historical data preservation, validation rules, and open decisions. |
-| [Data Dictionary](docs/data-dictionary.md) | Detailed entity and attribute definitions, logical domains, keys, nullability, uniqueness, relationships, and business rule traceability. |
-| [Normalization Review](docs/normalization-review.md) | Functional dependency analysis, 1NF–3NF assessment, anomaly investigation, and approved structural refinements. |
+| [Project conventions](docs/conventions.md) | Naming, SQL standards, repository workflow and Definition of Done |
+| [Source ERP model analysis](docs/source-model-analysis.md) | Original model, limitations and improvements |
+| [Project requirements](docs/requirements.md) | Functional and non-functional requirements, scope |
+| [Business rules](docs/business-rules.md) | Rules, questionnaire, decision register and test scenarios |
+| [Data dictionary](docs/data-dictionary.md) | Column definitions, logical domains, PostgreSQL types and key properties |
+| [Normalization review](docs/normalization-review.md) | Functional dependencies, normal forms and NR-001 |
+| [Physical design](docs/physical-design.md) | PostgreSQL specifications, constraints, referential actions and index candidates |
 
-## Project Status
+## Database implementation
 
-The project is in the **Database Modeling** phase. Project setup, source model analysis, requirements engineering, conceptual modeling, logical modeling, and the normalization analysis have been completed. HF-32 establishes the approved normalized logical target; its artifact reconciliation and pull-request review must be completed before the baseline is merged.
+The local database environment has been initialized. The application schema, tables, SQL constraints, sample data and validation scripts have not yet been implemented. Setup instructions and the script execution order will be documented during the implementation phase.
 
-The next task is **Design physical data model**, which will translate the normalized logical model into PostgreSQL-specific data types, identity strategies, constraints, defaults, referential actions, and other implementation decisions. Outstanding operational rules remain tracked in the business rules and data dictionary.
+## Future work
 
-The PostgreSQL database environment has been initialized, but the application schema, tables, constraints, sample datasets, and SQL queries are not yet implemented. Database setup and execution instructions will be added once the version-controlled implementation scripts are available.
-
-## Future Extensions
-
-Although the current project focuses on database engineering and transactional systems, the completed ERP database may serve as a source system for a future data engineering project involving:
-
-- Data ingestion and ETL/ELT pipelines.
-- Data quality validation and transformation.
-- Dimensional modeling and data warehousing (OLAP).
-- Business intelligence dashboards and analytical reporting.
-
-These extensions are not part of the current implementation scope.
+Once the transactional database is implemented, it may be used as a source for a separate data engineering project involving ETL/ELT, data quality checks, dimensional modeling and business intelligence.
