@@ -1,137 +1,156 @@
 # Project Requirements
 
-**Project:** Hungry Foods – ERP Database  
-**Epic:** Database Modeling  
-**Task:** Define business rules and requirements  
-**Status:** Draft for review — questionnaire responses recorded; outstanding decisions identified
+**Project:** Hungry Foods - ERP Database  
+**Project type:** Relational database for an ERP system  
+**Revision:** HF-35  
+**Status:** Requirements and design baseline; implementation pending
 
-## 1. Purpose
+## 1. Background
 
-Hungry Foods is a PostgreSQL relational database project simulating the transactional data layer of a food distribution ERP. Its purpose is to support customer, employee, product, supplier, inventory, order, and shipping records while preserving data integrity and historical commercial information.
+Hungry Foods is a fictional food distribution company. Its ERP database must support customer registration, employees, product sourcing, stock availability, sales orders and their delivery.
 
-This document specifies what the database must support and establishes the boundaries of the first release. It does not define the final table structure or provide SQL implementation scripts.
+The project started with an existing ERP diagram. The source model was analyzed to identify entities, attributes, keys, relationships and structural limitations. The requirements were refined through a business-rule questionnaire, conceptual and logical modeling, normalization, physical design and the HF-35 implementation decision review.
 
-## 2. References and decision precedence
+The objective is to implement an operational relational database in PostgreSQL and practice the database development life cycle, including requirement analysis, design, version-controlled implementation, integrity validation and query performance analysis. The project does not intend to reproduce an entire commercial ERP.
 
-- [Project Conventions](conventions.md): technical and development standards.
-- [Source ERP Model Analysis](source-model-analysis.md): baseline model, identified issues, and earlier design proposals.
-- [Business Rules](business-rules.md): domain rules, questionnaire decisions, and outstanding clarifications.
+## 2. Scope
 
-The requirements are derived from the source ERP analysis and the subsequent 37-question requirements exercise. Explicit responses in that exercise supersede conflicting preliminary proposals in the source analysis. Where a response remains ambiguous, the business rules document records the ambiguity instead of treating a recommendation as approved.
+### 2.1. In scope
 
-## 3. Project objectives
+- Customer, employee, supplier and shipping company records.
+- Geographic reference data and product categories.
+- Product catalog, current selling prices, packaging descriptions, available stock and discontinuation status.
+- Product sourcing through multiple suppliers and current employee reporting relationships.
+- Accepted sales orders with multiple product lines, historical transaction prices and percentage discounts.
+- Order-level freight, delivery destinations, multiple assigned carriers, full dispatch and cancellation.
+- Transactional inventory allocation and restoration.
+- Record lifecycle and referential integrity.
+- Synthetic sample data, database integrity tests, business SQL queries and selected views.
+- Indexing and performance analysis on a representative workload.
 
-- Design a relational model that reflects the agreed business requirements.
-- Separate reference data, master data, and transactional data at appropriate grains.
-- Maintain accurate associations among customers, employees, products, suppliers, orders, and shipping companies.
-- Preserve historical sale prices, discounts, and delivery destinations.
-- Support basic inventory validation and commercial reporting.
-- Produce a reproducible, documented, and tested PostgreSQL database suitable for a technical portfolio.
+### 2.2. Out of scope
+
+- Application UI, REST API, customer authentication, payment or invoicing workflows.
+- Tax calculation, multicurrency accounting and foreign exchange.
+- Purchase orders, supplier contracts, warehouse locations, stock lots, expiration dates and a full inventory movement ledger.
+- Partial shipments, carrier-specific freight charges, tracking events and returns after dispatch.
+- Temporary employee inactivity, future scheduled termination, rehiring, multiple employment periods and historical reporting hierarchies.
+- Complete geographic address verification, freight estimation and tax jurisdiction determination.
+- ETL/ELT pipelines, a data warehouse or BI application in this repository.
+
+These exclusions define the scope of the current portfolio project. Adding one of these features may require a separate requirements and modeling review.
+
+## 3. Business users and data responsibilities
+
+The following roles describe the information needs of a fictional distribution operation. They are not an implemented application authorization model.
+
+| Role / area | Primary responsibilities |
+| --- | --- |
+| Sales | Register customers, accept orders, specify order lines, prices, discounts and destinations. |
+| Human resources / management | Register employees, maintain current reporting relationships, record departures and CEO succession. |
+| Product and sourcing | Maintain categories, product catalog, stock availability and supplier associations. |
+| Logistics | Assign carriers, record freight and full dispatch, coordinate cancellation before dispatch. |
+| Reporting | Analyze orders, quantities, revenue, discounts, freight, stock and historical sales records. |
+| Database development / administration | Implement the schema, constraints and controlled database operations; manage test data, indexing and reproducible scripts. |
 
 ## 4. Functional requirements
 
-| ID | Requirement | Related business rules |
+Each requirement has an identifier and a reference to the corresponding [Business Rules](business-rules.md). The rule document retains the original questionnaire and specifies the exact business constraints.
+
+### 4.1. Reference and master data
+
+| ID | Requirement | Business rules |
 | --- | --- | --- |
-| FR-001 | Support the registration and maintenance of customers, including contact and country information. | BR-001–006, BR-053 |
-| FR-002 | Support employee records, employment dates, and active/inactive status. | BR-007–012, BR-054 |
-| FR-003 | Represent direct employee reporting relationships, including multiple supervisors and the top-level CEO exception, subject to hierarchy clarification. | BR-009–010 |
-| FR-004 | Support supplier records and associations between suppliers and products, including products sourced from multiple suppliers. | BR-015–016 |
-| FR-005 | Support product records, catalog prices, packaging information, and discontinued status. | BR-017–021 |
-| FR-006 | Support product categories, with exactly one category per product. | BR-013–014, BR-055 |
-| FR-007 | Maintain basic whole-unit inventory balances and prevent orders exceeding available stock. | BR-019, BR-034 |
-| FR-008 | Support shipping company records and associate one or more shipping companies with each order. | BR-040–042 |
-| FR-009 | Maintain a shared country reference for customer, employee, shipping company, and delivery geography. | BR-004, BR-038, BR-049–050 |
-| FR-010 | Register orders belonging to one customer and assigned to one responsible employee. | BR-001–002, BR-007–008, BR-023 |
-| FR-011 | Register one or more order lines, allowing the same product to occur on multiple lines. | BR-022–027 |
-| FR-012 | Record transaction unit prices and percentage discounts separately from current catalog prices. | BR-028–033 |
-| FR-013 | Record shipping assignments, freight charges, dispatch dates, and order-specific delivery destinations. | BR-037–048 |
-| FR-014 | Preserve commercial history and prevent prohibited deletion of referenced or dispatched records. | BR-032, BR-039, BR-052–058 |
-| FR-015 | Support business queries and views for sales, products, suppliers, customers, inventory, and shipping analysis. | BR-026, BR-032, BR-034, BR-039, BR-051 |
+| FR-001 | Maintain a geographic reference catalog, using approved ISO 3166-1 alpha-3 codes. Country names must be unique under trimmed, case-insensitive comparison. | BR-004, BR-038, BR-049 to BR-050, BR-059 to BR-060 |
+| FR-002 | Register customers independently of orders, including a required name, telephone number and country; allow optional contact/address data and shared telephone numbers. | BR-001 to BR-006 |
+| FR-003 | Register employees with identity, current job information, country and effective employment dates. Enforce a minimum hiring age of 16 and retain former employees. | BR-007 to BR-012, BR-049, BR-054, BR-067 |
+| FR-004 | Maintain the current organizational hierarchy with multiple direct supervisors, exactly one active CEO when active employees exist, no CEO supervisor, and no self-reference or cycle. Update reporting relationships atomically on departure or succession. | BR-009 to BR-010, BR-062, BR-068 |
+| FR-005 | Maintain product categories with unique names after trimming and case normalization. Each product has one category; a category cannot remain empty in a committed state. | BR-013 to BR-014, BR-055, BR-061, BR-070 |
+| FR-006 | Maintain supplier registrations with country references and many-to-many product associations. Each product must have at least one supplier, and each supplier at least one product. | BR-015 to BR-016, BR-059, BR-070 |
+| FR-007 | Maintain registered products with catalog price, available stock, optional packaging description, category and discontinuation flag. Permit sales of discontinued products only within available stock. | BR-017 to BR-021, BR-052 |
+| FR-008 | Maintain shipping company registrations and country references independently of order assignments. | BR-040, BR-050 |
 
-## 5. Non-functional and technical requirements
+### 4.2. Sales, inventory and delivery
 
-| ID | Requirement | Verification approach |
+| ID | Requirement | Business rules |
 | --- | --- | --- |
-| NFR-001 | Use PostgreSQL as the relational DBMS. | Execute the versioned database scripts in PostgreSQL. |
-| NFR-002 | Enforce referential integrity between related records. | Test valid and invalid references. |
-| NFR-003 | Enforce documented data validity and consistency rules. | Test boundary values and rejected operations. |
-| NFR-004 | Target Third Normal Form (3NF) and document any intentional deviations. | Review functional dependencies and normalization findings. |
-| NFR-005 | Make the database reproducible from version-controlled SQL scripts. | Rebuild the application schema and test data in a clean environment. |
-| NFR-006 | Select indexes based on constraints, query patterns, and observed performance. | Review query execution plans for representative workloads. |
-| NFR-007 | Maintain technical documentation and editable Draw.io diagrams. | Compare documentation and diagrams with the implemented schema. |
-| NFR-008 | Validate business rules with positive and negative SQL tests, including multi-row and transactional cases. | Execute the test suite and record outcomes. |
-| NFR-009 | Follow the project conventions for naming, repository organization, SQL, Git, and Jira. | Review changes before merging. |
-| NFR-010 | Preserve consistency during multi-step operations and concurrent inventory updates. | Test rollback and competing stock allocations under the chosen inventory policy. |
-| NFR-011 | Use synthetic or appropriately anonymized demonstration data and exclude credentials from version control. | Inspect repository content and test fixtures. |
+| FR-009 | Create an accepted order with exactly one customer, one active responsible employee at assignment, at least one line and at least one carrier. Create the required records in a single valid transaction. | BR-002, BR-008, BR-023, BR-035, BR-041, BR-068, BR-070 |
+| FR-010 | Store each individual product occurrence as its own order line. Allow repeated occurrences of the same product and require a positive whole-unit quantity. | BR-022 to BR-027 |
+| FR-011 | Store a finite positive transaction unit price and a discount from 0% to 100% independently of catalog price. Use BRL, round net line amounts to two decimals, sum rounded lines and add freight once. | BR-028 to BR-033, BR-051, BR-063 to BR-064 |
+| FR-012 | Aggregate requested quantities by product, including repeated lines. Deduct stock at acceptance, apply net quantity changes on pending-order edits and reject operations that would create negative available stock. | BR-019, BR-021, BR-034 to BR-036 |
+| FR-013 | Store the order-specific recipient and destination. Require address, city and country; permit international destinations and absent region or postal code. Preserve the destination when customer registration changes. | BR-006, BR-037 to BR-039, BR-047, BR-066 |
+| FR-014 | Allow multiple carrier assignments with one order-level freight total, including zero freight. Record only one full-order dispatch date, not independent shipments. | BR-040 to BR-048 |
+| FR-015 | Derive order state from dispatch and cancellation dates. Permit pending-order edits or transition to dispatched/cancelled; reject conflicting dates and terminal-state changes. | BR-045 to BR-046, BR-056, BR-067, BR-069 |
+| FR-016 | Cancel an accepted pending order atomically, restoring its allocated stock exactly once while retaining the order, lines and carrier assignments. Dispatch must not deduct stock a second time. | BR-036, BR-058, BR-069 |
+| FR-017 | Permit administrative deletion only for an eligible erroneous pending order. Restore stock and remove its lines and carrier assignments atomically. Preserve dispatched and cancelled orders, former employees and protected historical references. | BR-052 to BR-058, BR-068 to BR-069 |
 
-Specific response-time, throughput, availability, retention-duration, and data-volume targets have not been supplied. No production-grade service-level agreement is assumed.
+### 4.3. Reporting and database operations
 
-## 6. Scope
+| ID | Requirement | Basis |
+| --- | --- | --- |
+| FR-018 | Retrieve customer order history, product sales, employee order responsibility, category and supplier associations, delivery destinations and carrier assignments through relational queries. | Data model; BR-007, BR-013, BR-015, BR-037 to BR-042 |
+| FR-019 | Derive merchandise totals, order totals and quantities from transaction records, including historical unit prices and percentage discounts. Exclude cancelled orders from ordinary sales aggregates and distinguish accepted demand from dispatched sales. | BR-032, BR-051, BR-063, BR-069 |
+| FR-020 | Provide synthetic data and reproducible validation cases covering normal operations, rejected operations, relationship constraints and concurrent inventory changes. | Project testing objective |
+| FR-021 | Provide schema creation and deployment scripts in a documented dependency order. Keep implementation, tests and performance work traceable to Jira tickets and repository commits. | Project conventions |
 
-### 6.1. In scope
+## 5. Non-functional requirements
 
-- Conceptual, logical, and physical relational modeling.
-- Customer, employee, category, product, supplier, shipping company, and country records.
-- Multiple direct supervisors per employee, subject to the CEO and cycle policy.
-- Many-to-many product sourcing and order shipping assignments.
-- Orders, order lines, historical sale prices, discounts, freight, and delivery destinations.
-- Basic stock validation for whole-unit sales, including discontinued products.
-- Referential, domain, lifecycle, and transaction-level integrity rules.
-- SQL scripts, synthetic seed data, SQL tests, indexes, business queries, and views.
-- GitHub documentation and Jira task tracking.
+| ID | Requirement | Acceptance approach |
+| --- | --- | --- |
+| NFR-001 | Relational integrity: define a primary key for each relation, maintain valid foreign keys, enforce applicable uniqueness and explicitly constrain domain values. | Inspect the actual schema and execute positive and negative integrity tests. |
+| NFR-002 | Consistency: protect mandatory participation, inventory, order lifecycle and reporting hierarchy across multi-row and multi-table transactions. | Test complete transactions, invalid intermediate/final states, rollback and concurrent operations. |
+| NFR-003 | Historical accuracy: retain the agreed transaction price, discount, delivery facts and protected references after master-data changes. | Change catalog/customer data and confirm historical queries remain consistent. Test terminal-order protections. |
+| NFR-004 | Input quality: reject blank required text, invalid country references, invalid effective dates, fractional quantities and numeric values that would lose precision during conversion. | Test null, blank, scale, range, date and raw-input boundary cases using the controlled write interface. |
+| NFR-005 | Concurrency and atomicity: prevent overselling, duplicate restoration, simultaneous incompatible order transitions and invalid committed reporting graphs. | Run competing transactions and verify committed invariants after success, failure and rollback. |
+| NFR-006 | Reproducibility: use version-controlled PostgreSQL SQL scripts with documented prerequisites, execution order and known limitations. | Recreate the schema and load sample data in an empty development database using the documented sequence. |
+| NFR-007 | Maintainability: follow English snake_case names, named constraints and repository conventions. Maintain the conceptual, logical and physical models and data dictionary. | Review schema, documentation and diagram consistency in each relevant pull request. |
+| NFR-008 | Performance: choose indexes based on actual query patterns, data distribution and measured plans; avoid unnecessary duplicate indexes. | Compare representative query execution plans, statistics, buffer usage and index cost before and after tuning. |
+| NFR-009 | Controlled access: prevent ordinary write operations from bypassing business validation and do not commit credentials or personal records to the repository. | Review role/permission design, use synthetic data and test attempted bypasses. |
+| NFR-010 | Portability within the selected stack: document the PostgreSQL version, encoding, collation, time zone and actual database/schema names used for development. | Verify the environment before deployment and record any PostgreSQL-specific dependencies. |
 
-### 6.2. Out of scope for the first release
+No production SLA, throughput target, retention period or production access-control deployment is specified for this project. Performance conclusions must be limited to the measured workload.
 
-- Web or mobile interfaces, REST APIs, and application authentication.
-- Payroll, human resources workflow, and supplier procurement workflows.
-- Payment processing, invoicing, fiscal document issuance, and tax calculation engines.
-- Multi-warehouse inventory, advanced inventory valuation, and full stock movement auditing.
-- Real-time shipment tracking and external carrier integrations.
-- Detailed shipment routing, package-level fulfillment, and partial-delivery tracking unless explicitly added later.
-- Automated ETL/ELT pipelines, data warehouses, and BI applications.
-- External system integrations, production hosting, and operational service-level guarantees.
+## 6. Data requirements and constraints
 
-An order may be associated with several shipping companies without requiring a full shipment-tracking subsystem. The distinction between carrier assignment and actual dispatch events must be resolved before the logical model is finalized.
+The application schema is `erp`. The current design consists of the following 12 relations.
 
-## 7. Stakeholders and representative use cases
-
-These are conceptual business actors, not application roles or database permissions.
-
-| Actor | Representative use case |
+| Classification | Relations |
 | --- | --- |
-| Sales employee | Register a customer order containing multiple product lines. |
-| Inventory operator | Maintain available stock and reject an order that exceeds availability. |
-| Product administrator | Maintain categories, catalog prices, suppliers, and discontinued products. |
-| Administrative employee | Maintain employee records and reporting relationships. |
-| Logistics employee | Assign shipping companies and record freight, destination, and dispatch information. |
-| Business analyst | Analyze historical sales, product demand, customer activity, and shipping assignments. |
+| Reference data | countries, categories |
+| Master data | customers, employees, shippers, suppliers, products |
+| Transactional data | orders, order_details |
+| Associative entities | employee_supervisors, product_suppliers, order_shippers |
 
-## 8. Constraints, assumptions, and unresolved details
+The data model preserves one record per registered entity, one per accepted order, one per individual order line and one per association pair. Repeated order-product pairs are allowed. The three associative tables use composite primary keys.
 
-- PostgreSQL is the selected DBMS, and `erp` is the planned application schema.
-- The project models a fictitious company. Employment-age requirements are simulation rules, not a claim of legal compliance.
-- The source diagram is a starting point; it is not a complete specification of an existing production database.
-- Customer and product names are not unique business identifiers.
-- Sale quantities use whole units. Zero is permitted by the questionnaire response, but its intended use and whether an order must contain a positive quantity require confirmation.
-- Monetary currency, rounding, precision, stock allocation timing, and detailed dispatch semantics remain open.
-- Minimum-participation rules (for example, a category must have products) apply to valid persisted business states; atomic creation of related records is a proposed operational interpretation awaiting confirmation.
-- Additional rules and proposed defaults are explicitly distinguished from confirmed decisions in [Business Rules](business-rules.md).
+The current logical/physical design contains 70 attributes, 12 primary keys, two alternate keys and 16 foreign-key relationships. Country and category names use their specified comparison policy. The CEO and order statuses have distinct semantics: the CEO role is stored explicitly, but active employment and order status are derived.
 
-## 9. Modeling and implementation handoff
+Column-level definitions and nullability are in [Data Dictionary](data-dictionary.md). Physical types, keys, default values, checks and indexes are in [Physical Design](physical-design.md).
 
-The conceptual model must represent the required business entities and multiplicities. The logical model must resolve many-to-many associations, identify keys, and establish optionality. The physical model must determine PostgreSQL data types, constraints, indexes, and validation mechanisms.
+## 7. Acceptance and traceability
 
-The requirements do not mandate SQL triggers, stored procedures, or a particular key strategy. These choices must be evaluated in the later modeling and implementation tasks. Rules involving multiple records, aggregate stock, or minimum child counts require particular attention because ordinary foreign keys or row-local checks alone cannot guarantee all of them.
+Requirements are specified, not yet verified by an implementation. The following evidence is expected as the project progresses.
 
-## 10. Requirements review checklist
+| Deliverable | Evidence |
+| --- | --- |
+| Requirements and modeled scope | This document, business rules, source analysis and the three Draw.io models. |
+| Normalization | Review of functional dependencies and the 3NF assessment, including NR-001 and HF-35 refinements. |
+| Schema and integrity | Version-controlled DDL; verification of all tables, keys, domains, constraints and required indexes. |
+| Business operations | Successful and rejected transactions for participation, stock, cancellation, dispatch, employee hierarchy and historical retention. |
+| Synthetic data and reporting | Reproducible sample data, representative queries and documented view semantics. |
+| Performance | Representative execution plan comparisons and justification for retained performance indexes. |
+| Final project | Updated documentation, reviewed pull requests and recorded test results. |
 
-- [x] Functional requirements documented.
-- [x] Non-functional requirements documented.
-- [x] First-release scope and exclusions documented.
-- [x] Questionnaire decisions and their implications recorded in the business rules document.
-- [ ] Outstanding business ambiguities reviewed and resolved or explicitly deferred.
-- [ ] Requirements and business rules reviewed for consistency with the target design.
-- [ ] Documentation committed, reviewed, and merged into `main`.
-- [ ] Pull request linked to the Jira ticket and task closure criteria verified.
+Implementation decisions are tracked separately from requirements. A requirement is not considered fulfilled solely because the database diagram or documentation describes it.
 
-No database objects, implementation SQL, or final diagrams are delivered by this task.
+## 8. Related documentation
+
+- [Source model analysis](source-model-analysis.md)
+- [Business rules](business-rules.md)
+- [Conceptual model](diagrams/conceptual-data-model.drawio)
+- [Logical model](diagrams/logical-data-model.drawio)
+- [Normalization review](normalization-review.md)
+- [Data dictionary](data-dictionary.md)
+- [Physical design](physical-design.md)
+- [Implementation decisions](implementation-decisions.md)
+- [Project conventions](conventions.md)
