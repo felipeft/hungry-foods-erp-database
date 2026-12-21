@@ -129,3 +129,87 @@ CREATE TABLE erp.products (
     CONSTRAINT chk_products_units_in_stock
         CHECK (units_in_stock >= 0)
 );
+
+-- 3. Transaction Data Tables
+
+-- orders
+CREATE TABLE erp.orders (
+    order_id INTEGER GENERATED ALWAYS AS IDENTITY NOT NULL,
+    customer_id INTEGER NOT NULL,
+    employee_id INTEGER NOT NULL,
+    order_date DATE NOT NULL,
+    ship_date DATE,
+    cancel_date DATE,
+    freight_cost NUMERIC(12, 2) NOT NULL,
+    delivery_recipient TEXT NOT NULL,
+    delivery_address TEXT NOT NULL,
+    delivery_country_code VARCHAR(3) NOT NULL,
+    delivery_city TEXT NOT NULL,
+    delivery_region TEXT,
+    delivery_postal_code TEXT,
+
+    CONSTRAINT pk_orders
+        PRIMARY KEY (order_id),
+
+    CONSTRAINT chk_orders_freight_cost
+        CHECK (
+            freight_cost >= 0
+            AND freight_cost <> 'NaN'::NUMERIC
+        ),  
+
+    CONSTRAINT chk_orders_ship_date
+        CHECK (
+            isfinite(order_date)
+            AND (
+                ship_date IS NULL
+                OR (
+                    isfinite(ship_date)
+                    AND ship_date >= order_date
+                )
+            )
+        ),
+
+    CONSTRAINT chk_orders_cancel_date
+        CHECK (
+            cancel_date IS NULL
+            OR (
+                isfinite(cancel_date)
+                AND cancel_date >= order_date
+            )
+        ),
+
+    CONSTRAINT chk_orders_terminal_dates
+        CHECK (
+            ship_date IS NULL
+            OR cancel_date IS NULL
+        )
+);
+
+-- order_details
+CREATE TABLE erp.order_details (
+    order_detail_id INTEGER GENERATED ALWAYS AS IDENTITY NOT NULL,
+    order_id INTEGER NOT NULL,
+    product_id INTEGER NOT NULL,
+    unit_price NUMERIC(12, 2) NOT NULL,
+    discount_percentage NUMERIC(5, 2) NOT NULL DEFAULT 0,
+    quantity INTEGER NOT NULL,
+
+    CONSTRAINT pk_order_details
+        PRIMARY KEY (order_detail_id),
+
+    CONSTRAINT chk_order_details_unit_price
+        CHECK (
+            unit_price > 0
+            AND unit_price <> 'NaN'::NUMERIC
+        ),
+
+    CONSTRAINT chk_order_details_discount 
+        CHECK (
+            discount_percentage >= 0
+            AND discount_percentage <= 100
+            AND discount_percentage <> 'NaN'::NUMERIC
+        ),
+
+    CONSTRAINT chk_order_details_quantity
+        CHECK (quantity > 0 )
+);
