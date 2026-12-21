@@ -213,3 +213,35 @@ CREATE TABLE erp.order_details (
     CONSTRAINT chk_order_details_quantity
         CHECK (quantity > 0 )
 );
+
+-- 4. Associative Entities
+
+-- employee_supervisors
+CREATE TABLE erp.employee_supervisors (
+    employee_id INTEGER NOT NULL,
+    supervisor_id INTEGER NOT NULL,
+
+    CONSTRAINT pk_employee_supervisors
+        PRIMARY KEY (employee_id, supervisor_id),
+
+    CONSTRAINT chk_employee_supervisors_self_reference
+        CHECK (employee_id <> supervisor_id)
+);
+
+-- product_suppliers
+CREATE TABLE erp.product_suppliers ( 
+    product_id INTEGER NOT NULL,
+    supplier_id INTEGER NOT NULL,
+
+    CONSTRAINT pk_product_suppliers
+        PRIMARY KEY (product_id, supplier_id)
+); 
+
+-- order_shippers
+CREATE TABLE erp.order_shippers (
+    order_id INTEGER NOT NULL,
+    shipper_id INTEGER NOT NULL,
+
+    CONSTRAINT pk_order_shippers
+        PRIMARY KEY (order_id, shipper_id) 
+);
