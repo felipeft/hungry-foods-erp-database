@@ -1,10 +1,9 @@
 # Business Rules
 
 **Project:** Hungry Foods - ERP Database  
-**Epic:** Database Modeling  
-**Task:** Define business rules and requirements  
-**Status:** Physical-design baseline, 37 original questionnaire answers retained  
-**Revision stage:** HF-33: Design physical data model
+**Project stage:** Database Implementation  
+**Status:** HF-35 business-policy baseline; SQL enforcement pending  
+**Traceability:** 37 original questionnaire answers retained
 
 ## 1. Purpose and rule status
 
@@ -19,9 +18,9 @@ Rules describe the expected business behavior. PostgreSQL column types and enfor
 | Clarify | The response is recorded, but its precise operational interpretation or consistency with another rule requires confirmation. |
 | Proposed | A suggested default or derived design rule that has not yet been approved. |
 | Adopted | A design decision reflected in the reviewed logical or physical model; not necessarily an explicit questionnaire answer. |
-| Adopted / Proposed | One part of a rule is specified; the other part remains a proposal. |
+| Adopted / Proposed | Historical status used when only part of a rule had been decided. |
 
-The questionnaire superseded the earlier proposals of one supplier per product, one product line per order-product pair, a single supervisor per employee, and a single shipping company per order. During logical modeling, the CEO self-supervision exception (Q07) and zero-quantity allowance (Q20) were superseded by the revised policies BR-010 and BR-027. The original responses remain in Section 11 for traceability. The normalization review (HF-32) further refines BR-054 by adopting effective termination as the sole basis for derived employment status (NR-001). See [Normalization Review](normalization-review.md). HF-33 specifies the physical representation of that baseline. The rules below remain the source for business behavior; the decision register tracks open implementation and lifecycle questions.
+The questionnaire superseded the earlier proposals of one supplier per product, one product line per order-product pair, a single supervisor per employee, and a single shipping company per order. During logical modeling, the CEO self-supervision exception (Q07) and zero-quantity allowance (Q20) were superseded by the revised policies BR-010 and BR-027. The original responses remain in Section 11 for traceability. The normalization review (HF-32) further refines BR-054 by adopting effective termination as the sole basis for derived employment status (NR-001). See [Normalization Review](normalization-review.md). HF-33 specifies the physical representation of that baseline. HF-35 resolves the operational policies and refines the logical and physical models. The rules below define business behavior; [Implementation Decisions](implementation-decisions.md) records the rationale, enforcement boundaries and remaining technical work.
 
 ## 2. Customers and countries
 
@@ -41,13 +40,13 @@ The questionnaire superseded the earlier proposals of one supplier per product, 
 | BR-007 | An employee may be responsible for multiple orders; an employee need not have an assigned order. | Prior requirements | Baseline |
 | BR-008 | Each order must have exactly one responsible employee. | Q05; source model | Confirmed |
 | BR-009 | An employee may have multiple direct supervisors. | Q06 | Confirmed |
-| BR-010 | The CEO must not have a supervisor. Every other active employee must have at least one direct supervisor. Self-supervision and circular reporting relationships are prohibited. | Q07; revised during logical modeling | Confirmed |
+| BR-010 | The CEO must be active and must not have a supervisor. Every other active employee must have at least one active direct supervisor. Self-supervision and circular reporting relationships are prohibited. | Q07; logical modeling; HF-35 | Confirmed |
 | BR-011 | An employee's hiring date must not precede their birth date. | Q08 | Confirmed |
 | BR-012 | An employee must be at least 16 years old on the hiring date. | Q09 | Confirmed |
 
 The age rule is a fictional business requirement, evaluated at hiring rather than using the employee's current age. It does not establish employment-law compliance.
 
-Multiple direct supervisors are represented by `employee_supervisors`, with `employee_id` and `supervisor_id` both referencing `employees.employee_id`. The composite primary key prevents duplicate reporting associations. The CEO has no supervisor association in the employee role; this is not represented by a self-reference or a null foreign key. The hierarchy is a directed acyclic graph (DAG), allowing multiple supervisors without cycles. Both diagrams retain general optional-many participation; the minimum for active non-CEO employees is conditional and must be enforced separately. The method for identifying the CEO, ensuring the intended single top-level role, and handling inactive supervisors and historical associations remains to be specified (OD-007 and OD-009). A foreign key alone cannot enforce these policies. For BR-010, active employment is determined by the absence of an effective termination date under BR-054; the normalized model does not store an independent active-status Boolean.
+Multiple direct supervisors are represented by `employee_supervisors`, with `employee_id` and `supervisor_id` both referencing `employees.employee_id`. The composite primary key prevents duplicate reporting associations. The CEO has no supervisor association in the employee role; this is not represented by a self-reference or a null foreign key. The hierarchy is a directed acyclic graph (DAG), allowing multiple supervisors without cycles. Both diagrams retain general optional-many participation; the minimum for active non-CEO employees is conditional and must be enforced separately. HF-35 identifies the CEO with the required Boolean is_ceo. A partial unique index prevents more than one CEO; the final-state check ensures exactly one when there are active employees. Active reporting links must reference active employees in both roles. Termination and succession update the role and affected links in one transaction. Historical reporting relationships are outside scope (BR-062, BR-068). A foreign key alone cannot enforce these policies. For BR-010, active employment is determined by the absence of an effective termination date under BR-054; the normalized model does not store an independent active-status Boolean.
 
 ## 4. Products, categories, suppliers, and inventory
 
@@ -65,7 +64,7 @@ Multiple direct supervisors are represented by `employee_supervisors`, with `emp
 
 The product-supplier relationship is many-to-many. The logical model resolves it through `product_suppliers`, with the composite primary key (`product_id`, `supplier_id`). Each pair represents one sourcing association. Supplier-specific contracts, prices, and effective dates are outside the current model.
 
-BR-014 and BR-016 impose minimum participation in the reverse direction: a category and a supplier must each have at least one product. These rules are stronger than ordinary foreign-key requirements. Proposed operational interpretation: a new category or supplier and its first product association are established atomically, and no committed state may contain an unassociated category or supplier. Removing or reassigning the last associated product must be rejected unless the same operation removes the otherwise valid-to-delete parent or restores its minimum participation. Confirm this interpretation before finalizing the lifecycle design.
+BR-014 and BR-016 impose minimum participation in the reverse direction: a category and a supplier must each have at least one product. These rules are stronger than ordinary foreign-key requirements. A new category or supplier and its first product association are established atomically. No committed state may contain an unassociated category or supplier, or a product without a supplier. Removing or reassigning the last associated product must be rejected unless the same operation removes an otherwise eligible parent or restores its minimum participation (BR-070).
 
 ## 5. Orders, order lines, pricing, and inventory allocation
 
@@ -84,8 +83,8 @@ BR-014 and BR-016 impose minimum participation in the reverse direction: a categ
 | BR-032 | The unit price and discount agreed for each sale are recorded independently of future catalog price changes. | Prior requirements | Baseline |
 | BR-033 | Catalog and transaction unit prices must be finite and greater than zero in the physical-design baseline. A 100% discount may result in a zero net line amount. | Q15, Q23 to Q24; HF-33 | Adopted |
 | BR-034 | The quantity ordered for a product must not exceed its available stock. Quantities from repeated lines of the same product must be evaluated together. | Q25, Q19 | Confirmed |
-| BR-035 | An order and its required lines should be created atomically so that no empty order becomes a valid committed record. | Q18 | Proposed |
-| BR-036 | Concurrent orders must not allocate the same available units beyond stock availability; the exact reservation, deduction, cancellation, and release policy remains open. | Q16, Q25 | Proposed |
+| BR-035 | An order, its required lines and carrier assignments must be established atomically. No committed order may lack either lines or carrier assignments. | Q18; HF-35 | Confirmed |
+| BR-036 | Stock must be deducted at order acceptance. Repeated product lines must be aggregated; pending-order edits apply only the change in allocation. Cancellation or eligible deletion restores the allocation exactly once. Concurrent writes must prevent over-allocation. Dispatch does not deduct stock again. | Q16, Q25; HF-35 | Confirmed |
 
 ### 5.1. Data grain and repeated products
 
@@ -111,7 +110,7 @@ Free goods are represented by a positive quantity and a 100% discount, not a zer
 
 ### 5.3. Historical amounts
 
-The proposed net line amount is quantity multiplied by transaction unit price and reduced by discount_percentage / 100. Freight remains separate. HF-33 selects NUMERIC(12,2) for prices and freight and NUMERIC(5,2) for percentage points from 0 to 100. Discount defaults to 0. Currency, rounding stage, input-scale handling, tax treatment and historical price-correction policy remain open (OD-006). Totals must not mix currencies without a defined conversion policy.
+All monetary values are in BRL. Net line amount is quantity multiplied by transaction unit price, reduced by the percentage discount, then rounded to two decimal places. The merchandise total is the sum of rounded line amounts; the order total adds freight once. Prices and freight use NUMERIC(12,2); percentage points use NUMERIC(5,2), from 0 to 100. Discount defaults to 0. Reject input that would lose precision or require rounding during conversion to the declared storage scale. Tax calculations and multicurrency conversion are outside scope. Dispatched and cancelled transaction values are retained; only pending orders may be edited (BR-063, BR-064).
 
 ## 6. Shipping and delivery
 
@@ -128,9 +127,9 @@ The proposed net line amount is quantity multiplied by transaction unit price an
 | BR-045 | An order that has not been dispatched has no dispatch date. | Prior discussion | Confirmed |
 | BR-046 | A dispatch date cannot precede the order date. | Q30 | Confirmed |
 | BR-047 | The delivery country may differ from the customer's registered country. | Q31 | Confirmed |
-| BR-048 | The current logical model records one order-level dispatch date and one total freight amount per order, independently of its carrier assignments. Separate dispatch events and per-carrier freight are not represented in this baseline. | Q27; logical-model baseline | Adopted |
+| BR-048 | An order has one full-order dispatch event and one total freight amount. Multiple carrier assignments do not represent independent or partial shipments. | Q27; HF-35 | Confirmed |
 
-Orders and shipping companies have a many-to-many relationship resolved through `order_shippers`, with composite primary key (`order_id`, `shipper_id`). Carrier assignments are distinct from dispatch events. The current logical model keeps `ship_date` and `freight_cost` on `orders`; it does not represent partial dispatches, shipment tracking, or individual carrier charges. This is the adopted structural baseline, subject to operational review (OD-004). If independent shipments become a requirement, the conceptual and logical models must be revised.
+Orders and shipping companies have a many-to-many relationship resolved through `order_shippers`, with composite primary key (`order_id`, `shipper_id`). Carrier assignments are distinct from dispatch events. The current logical model keeps `ship_date` and `freight_cost` on `orders`; it does not represent partial dispatches, shipment tracking, or individual carrier charges. This is the approved full-dispatch policy (OD-004). Dispatch is only permitted from the pending state. If independent shipments become a requirement, the conceptual and logical models must be revised.
 
 ## 7. Shared geographic data and reporting
 
@@ -145,10 +144,10 @@ The following additional rules record decisions introduced during logical modeli
 | ID | Business rule | Source | Status |
 | --- | --- | --- | --- |
 | BR-059 | Each supplier must be associated with one existing country. | Logical-model baseline; conceptual model revision | Adopted |
-| BR-060 | Each country has a mandatory, unique country code and a mandatory, unique country name within the reference catalog. | Reference Data modeling exercise | Adopted |
-| BR-061 | Each category has a mandatory, unique category name within the product category catalog. | Reference Data modeling exercise | Adopted |
+| BR-060 | Each country has a mandatory unique ISO 3166-1 alpha-3 code and a mandatory name that is unique after trimming and case normalization. | Reference modeling; HF-35 | Confirmed |
+| BR-061 | Each category has a mandatory name that is unique after trimming and case normalization. | Reference modeling; HF-35 | Confirmed |
 
-The logical model uses `countries.country_code` as a natural primary key and `country_name` as an alternate key. `categories.category_id` is its primary key and `category_name` is an alternate key. HF-33 adopts ISO 3166-1 alpha-3 codes, stored as VARCHAR(3). The check verifies the three uppercase ASCII letters, while controlled reference loading establishes actual membership in the catalog. Name normalization and comparison remain open. Country references alone do not provide a complete tax or freight calculation system. Phone numbers are not assumed to be unique identifiers; shared business telephone numbers are permitted by the current logical design.
+The logical model uses `countries.country_code` as a natural primary key and `country_name` as an alternate key. `categories.category_id` is its primary key and `category_name` is an alternate key. HF-33 adopts ISO 3166-1 alpha-3 codes, stored as VARCHAR(3). The check verifies the three uppercase ASCII letters, while controlled reference loading establishes actual membership in the catalog. Country and category names use case-insensitive uniqueness after trimming. This does not imply accent-insensitive equivalence. Required text must not be blank; missing optional text is NULL (BR-065). Country references alone do not provide a complete tax or freight calculation system. Phone numbers are not assumed to be unique identifiers; shared business telephone numbers are permitted by the current logical design.
 
 ## 8. Record lifecycle and historical preservation
 
@@ -156,17 +155,35 @@ The logical model uses `countries.country_code` as a natural primary key and `co
 | --- | --- | --- | --- |
 | BR-052 | A product associated with historical orders must not be deleted. | Q32 | Confirmed |
 | BR-053 | A customer who has placed an order must not be deleted. | Q33 | Confirmed |
-| BR-054 | An employee who leaves the company must be retained rather than deleted, and the effective employment termination date must be recorded. An employee is active if and only if no effective termination date has been recorded. Employment status is derived and is not stored as an independent attribute. Scheduled future termination dates and temporary inactivity states are outside the current scope. | Q34; HF-32 normalization refinement (NR-001) | Confirmed |
+| BR-054 | Former employees must be retained, with their effective termination date recorded. Active employment is derived from termination_date being absent; future scheduled termination, temporary inactivity, rehiring and multiple employment periods are outside scope. | Q34; NR-001; HF-35 | Confirmed |
 | BR-055 | A category with associated products must not be deleted. | Q35 | Confirmed |
-| BR-056 | An order that has already been dispatched must not be deleted. | Q36 | Confirmed |
+| BR-056 | Dispatched and cancelled orders must not be deleted or edited through normal operations. Administrative deletion is limited to an erroneous pending order, after validation of eligibility. | Q36; HF-35 | Confirmed |
 | BR-057 | When an order is eligible for deletion, all its associated order lines must be deleted with it. | Q37 | Confirmed |
-| BR-058 | Carrier assignments are removed when an eligible order is deleted under the physical-design baseline. Any reserved stock should be released according to the eventual stock policy. | Q37; Q25 to Q27; HF-33 | Adopted / Proposed |
+| BR-058 | Carrier assignments and order lines are removed on an eligible order deletion. Restore the pending allocation exactly once in the same transaction. Cancellation instead retains the order, lines and carrier assignments. | Q37; HF-35 | Confirmed |
 
-Under BR-054, `employees.termination_date` is optional for an active employee and records only an effective departure when present. It must not precede the hiring date or represent a future scheduled departure. Active status is derived as `termination_date IS NULL`; the former stored `is_active` attribute is removed under NR-001. Former employees remain available to existing historical references. Rehire semantics, supervisor eligibility and new order assignment policies for former employees remain open (OD-007). Temporary suspension, leave and other independent inactivity states are not modeled.
+Under BR-054, `employees.termination_date` is absent for an active employee. Active status is derived as `termination_date IS NULL`; the former stored `is_active` attribute was removed in NR-001. The CEO flag is an independent fact about organizational role, not employment status. Former employees remain available to existing historical orders. New order assignments must refer to active employees. Termination removes affected current reporting links and requires valid replacements for active employees, with CEO succession coordinated in the same transaction where applicable.
 
-The questionnaire does not define which undispatched orders may be deleted, whether cancellation is a separate state or how historical associations are retained. Do not treat every undispatched order as eligible for deletion. HF-33 uses ON DELETE CASCADE for order_details and order_shippers only after authorization; the other 14 foreign keys use ON DELETE RESTRICT. All 16 use ON UPDATE RESTRICT.
+An accepted order starts pending, with neither ship_date nor cancel_date populated. A pending order may be edited, dispatched, cancelled or administratively deleted if it was recorded in error. Dispatch and cancellation are mutually exclusive terminal states. Cancellation retains the record and restores allocated stock; an eligible deletion cascades to order lines and carrier assignments and restores stock. The terminal state and its recorded facts cannot be changed through ordinary business operations.
 
-The rules for categories create an important lifecycle implication: a category cannot remain empty (BR-014), yet a populated category cannot be deleted (BR-055). A proposed permitted operation is to reassign all its products and remove the now-unassociated category within one atomic business operation. Confirm that this is acceptable, or document that categories are effectively retained permanently. The equivalent supplier lifecycle and historical sourcing retention are still open.
+A populated category cannot be deleted (BR-055). Reassign products before removing the category as part of one valid atomic operation. Supplier-product changes likewise must preserve mandatory participation and historical order references. The model does not store historical sourcing associations.
+
+### 8.1. HF-35 additional rules
+
+New identifiers extend the rule inventory without renumbering BR-001 through BR-061.
+
+| ID | Business rule | Source | Status |
+| --- | --- | --- | --- |
+| BR-062 | Identify the CEO with an independent required Boolean flag. Exactly one CEO must exist when the company has active employees; no CEO may be recorded when there are none. | HF-35; OD-009 | Confirmed |
+| BR-063 | Use BRL for all monetary amounts. Round each net line amount to two decimal places, then sum the rounded amounts and add freight once. Store the transaction price and discount rather than calculated totals. | HF-35; OD-006 | Confirmed |
+| BR-064 | Validate original monetary and percentage inputs for representable precision and scale before conversion; do not silently round input. Quantities and stock inputs must be whole units. | HF-35; OD-002, OD-006 | Confirmed |
+| BR-065 | Required text must be nonblank. Missing optional text is stored as NULL; phone numbers, extensions and postal codes remain textual. | HF-35; OD-008 | Confirmed |
+| BR-066 | Delivery postal code is optional, as is delivery region. Delivery recipient, address, city and country remain required. | HF-35; OD-008 | Confirmed |
+| BR-067 | Recorded birth, hire, departure, order, dispatch and cancellation dates are finite, effective calendar dates and cannot be in the future at admission. Cancellation and dispatch dates cannot precede order placement. | HF-35; OD-007, OD-008 | Confirmed |
+| BR-068 | Only active employees may hold the CEO role, participate in current reporting relationships or receive new order assignments. When an employee leaves, remove obsolete reporting links, reassign supervision as needed and preserve historical employee/order records. Complete CEO succession atomically. | HF-35; OD-007, OD-009 | Confirmed |
+| BR-069 | Orders are pending when both ship_date and cancel_date are absent, dispatched when ship_date is present, and cancelled when cancel_date is present. The last two dates must never both be present. Only pending orders can transition to a terminal state. | HF-35; OD-005, OD-007 | Confirmed |
+| BR-070 | Minimum participation is evaluated in the final committed state of atomic operations. Add, reassign or remove required associations without leaving an existing category, supplier, product or order below its minimum. | HF-35; OD-003 | Confirmed |
+
+The stock and lifecycle rules refer to accepted orders, not abandoned shopping carts or unpaid reservations. The model tracks a current available balance rather than a stock movement ledger.
 
 ## 9. Relationship cardinalities : logical-model baseline
 
@@ -181,7 +198,7 @@ These are business multiplicities, not final DDL. `0..*` means zero or many, `1.
 | Country → Supplier | 0..* | 1 | BR-059; new relationship in both models |
 | Country → Order (destination) | 0..* | 1 | Baseline |
 | Employee → Order | 0..* | 1 | Q05 |
-| Employee (supervisor) → Employee (report) | 0..* | 0..* | BR-009 to BR-010; CEO: zero supervisors; other active employees: 1..*; inactive employee policy pending |
+| Employee (supervisor) → Employee (report) | 0..* | 0..* | BR-009 to BR-010; CEO: zero supervisors; other active employees: 1..* active supervisors; inactive employees have no current links |
 | Category → Product | 1..* | 1 | Q10, Q12 |
 | Supplier → Product | 1..* | 1..* | Q11, Q13; product supplier mandatory in prior requirements |
 | Order → Order line | 1..* | 1 | Q18 |
@@ -200,8 +217,11 @@ These are business multiplicities, not final DDL. `0..*` means zero or many, `1.
 | Stock checks with repeated products | Validate total quantities by product and protect allocation against concurrent orders. |
 | Historical preservation | Separate catalog and transaction facts, retain referenced historical entities, and evaluate deletion restrictions. |
 | Effective employee termination (NR-001) | Retain `termination_date`; remove the stored `is_active` attribute and derive active status from the absence of effective termination. |
+| CEO identification | `employees.is_ceo` stores organizational role, distinct from employment status. |
+| Order cancellation | `orders.cancel_date` stores the cancellation event; order status is derived from dispatch and cancellation dates. |
+| International destination | `orders.delivery_postal_code` may be absent. |
 
-The normalized logical target contains 12 tables, 68 attributes and 16 foreign-key relationships: `countries`, `categories`, `customers`, `employees`, `suppliers`, `products`, `shippers`, `orders`, `order_details`, `employee_supervisors`, `product_suppliers`, and `order_shippers`. The conceptual model contains nine entities and 13 relationships. See [conceptual model](diagrams/conceptual-data-model.drawio) and [logical model](diagrams/logical-data-model.drawio).
+The normalized logical target contains 12 tables, 70 attributes and 16 foreign-key relationships: `countries`, `categories`, `customers`, `employees`, `suppliers`, `products`, `shippers`, `orders`, `order_details`, `employee_supervisors`, `product_suppliers`, and `order_shippers`. The conceptual model contains nine entities and 13 relationships. See [conceptual model](diagrams/conceptual-data-model.drawio) and [logical model](diagrams/logical-data-model.drawio).
 
 The six identifying relationships belong to the three composite-key association tables; the remaining ten are non-identifying. The following cardinalities apply to the associative tables after resolving the conceptual many-to-many relationships:
 
@@ -214,11 +234,11 @@ The six identifying relationships belong to the three composite-key association 
 | `orders` | `order_shippers.order_id` | 1 | 1..* |
 | `shippers` | `order_shippers.shipper_id` | 1 | 0..* |
 
-The normalized model includes order-level delivery attributes, a separate transaction unit price in order lines, `termination_date` for employees, and `is_discontinued` for products. Active employment is derived rather than stored (NR-001). Attribute-level domains, nullability and uniqueness are documented in the [Data Dictionary](data-dictionary.md). The [Normalization Review](normalization-review.md) evaluates the 12 relations against 1NF, 2NF and 3NF. HF-33 specifies PostgreSQL types, default and identity properties, 11 baseline check conditions, referential actions and indexing candidates. See [Physical Design](physical-design.md) for the implementation details and outstanding validation strategies.
+The normalized model includes order-level delivery attributes, a separate transaction unit price in order lines, `termination_date` for employees, and `is_discontinued` for products. Active employment is derived rather than stored (NR-001). Attribute-level domains, nullability and uniqueness are documented in the [Data Dictionary](data-dictionary.md). The [Normalization Review](normalization-review.md) evaluates the 12 relations against 1NF, 2NF and 3NF. The physical design originated in HF-33 and was revised in HF-35 to include 14 baseline check conditions, updated integrity indexes and the new column definitions. See [Physical Design](physical-design.md) and [Implementation Decisions](implementation-decisions.md) for enforcement strategies.
 
 ## 11. Questionnaire traceability
 
-All 37 original responses are retained here. Q07 and Q20 are explicitly superseded by later decisions; Q34 is refined by HF-32 (NR-001) without changing its original answer. Historical answers must be interpreted using the current rules. Interpretations marked for clarification are not treated as additional approved requirements.
+All 37 original responses are retained here. Q07 and Q20 are explicitly superseded by later decisions; Q34 is refined by HF-32 (NR-001) without changing its original answer. Historical answers must be interpreted using the current rules. The HF-35 policy decisions refine their operational interpretation without changing these original responses.
 
 | Question | Answer | Recorded meaning | Rule(s) |
 | --- | --- | --- | --- |
@@ -262,23 +282,25 @@ All 37 original responses are retained here. Q07 and Q20 are explicitly supersed
 
 ## 12. Decision register: resolved and outstanding items
 
-Resolved policy decisions and adopted modeling assumptions are distinguished from unresolved operational requirements. Open items must be addressed or explicitly deferred before the relevant physical implementation and tests.
+HF-35 resolves the business-policy questions carried over from modeling. The SQL implementation and validation remain pending; technical choices that do not change the approved model are tracked in [Implementation Decisions](implementation-decisions.md).
 
-| ID | Topic | Status | Resolution / next decision |
+| ID | Topic | Status | Resolution |
 | --- | --- | --- | --- |
-| OD-001 | CEO and reporting hierarchy | Resolved | CEO has no supervisor; every other active employee has at least one direct supervisor; self-supervision and direct or indirect cycles are prohibited. See OD-007 and OD-009 for lifecycle and identification details. |
-| OD-002 | Zero quantities | Resolved | Only positive whole-number order-line quantities are valid. |
-| OD-003 | Minimum participation and lifecycle | Strategy specified; operational details open | Validate final state of an atomic business operation. Confirm category/supplier creation with a first product, permitted reclassification/removal and concurrent validation. |
-| OD-004 | Multi-carrier semantics | Baseline adopted; operational details open | The current model uses carrier assignments and order-level dispatch date and freight total. Confirm dispatch semantics, including the treatment of partial dispatches, before implementation. |
-| OD-005 | Inventory accounting | Open | Define when stock is reserved or deducted, how repeated-line quantities are aggregated, and how cancellation or deletion releases stock. Prevent concurrent over-allocation. |
-| OD-006 | Price and discount boundaries | Physical representation specified; operational details open | Positive finite prices, inclusive 0 to 100 percentage points, NUMERIC(12,2) for monetary values and NUMERIC(5,2) for discounts. Confirm currency, rounding, input-scale handling and historical corrections. |
-| OD-007 | Record lifecycle | Partially resolved | NR-001 defines effective termination as the sole cause of inactivity. HF-33 specifies RESTRICT and CASCADE actions. Confirm rehire and assignment eligibility, future-date validation, order deletion and cancellation, supplier removal, former supervisor handling and association retention. |
-| OD-008 | Reference data and required attributes | Partially resolved | ISO alpha-3 format and VARCHAR(3) are specified; packaging, phone and postal codes use TEXT. Country references are mandatory. Confirm reference loading, text and name comparison, date validity/edge cases, and postal code optionality for international delivery. |
-| OD-009 | CEO identification | Open | Specify how the CEO role is identified unambiguously and how the intended single active top-level role is maintained, including succession and initial data population. |
+| OD-001 | CEO and reporting hierarchy | Resolved | CEO has no supervisor; other active employees need active direct supervision. No self-reference or cycles. |
+| OD-002 | Zero quantities | Resolved | Strictly positive, whole-unit line quantities; validate original input before coercion. |
+| OD-003 | Minimum participation | Resolved policy | Atomic creation, reclassification and removal; minimum associations required at commit. Locking and deferred validation are implementation work. |
+| OD-004 | Multi-carrier semantics | Resolved | Full-order dispatch only; one dispatch date and one freight total, multiple carriers. |
+| OD-005 | Inventory accounting | Resolved | Deduct at acceptance, adjust pending allocations by difference, restore once on cancellation/eligible deletion; dispatch makes no second deduction. |
+| OD-006 | Price and discount | Resolved | BRL, exact decimal input, finite positive prices, 0 to 100 percentage points, round net lines before summing; terminal history protected. |
+| OD-007 | Record lifecycle | Resolved | Effective departures; active-only new assignments/current links, atomic succession; pending edits and exceptional deletion; retain terminal orders and former employees. |
+| OD-008 | Reference and attribute domains | Resolved policy | Controlled ISO alpha-3 reference data; case-insensitive trimmed country/category names, nonblank required text, nullable missing optional text and optional delivery postal code; effective finite dates. |
+| OD-009 | CEO identification | Resolved | Explicit is_ceo flag, at most one via partial unique index; require one if workforce is active, validate across changes. |
+
+The exact database programming, permission model, locking order, date edge-case tests and environment settings will be verified before the affected code is treated as complete.
 
 ## 13. Acceptance and validation scenarios
 
-The scenarios below describe expected business behavior; they are not executed database tests. Proposed or ambiguous outcomes must be confirmed before test implementation.
+The scenarios below describe expected business behavior; they are not executed database tests. They serve as input to integrity tests; no actual test results are claimed.
 
 | Scenario | Expected result | Rule(s) |
 | --- | --- | --- |
@@ -294,8 +316,8 @@ The scenarios below describe expected business behavior; they are not executed d
 | Assign a product to two distinct suppliers. | Accept. | BR-015 |
 | Repeat an identical product-supplier, order-shipper or employee-supervisor association. | Reject under the composite-key design. | Section 10 |
 | Register an employee, supplier or carrier without a valid country. | Reject under the adopted logical-model baseline. | BR-049 to BR-050, BR-059 |
-| Register a duplicate country code, country name or category name. | Reject under the adopted logical-model baseline; name comparison semantics remain open. | BR-060 to BR-061 |
-| Persist an empty category or supplier. | Reject under the confirmed minimum-participation rule; exact transaction semantics pending. | BR-014, BR-016 |
+| Register a duplicate country code, country name or category name. | Reject, including names that differ only in case or surrounding spaces. | BR-060 to BR-061 |
+| Persist an empty category or supplier. | Reject at commit unless participation is restored within the same valid transaction. | BR-014, BR-016 |
 | Register a product with catalog price zero or negative stock. | Reject. | BR-018 to BR-019 |
 | Register a non-finite monetary amount or a zero transaction unit price. | Reject under the HF-33 physical baseline. | BR-018, BR-033, BR-044 |
 | Apply a discount below 0% or above 100%. | Reject under the HF-33 physical baseline. | BR-031 |
@@ -320,12 +342,22 @@ The scenarios below describe expected business behavior; they are not executed d
 | Reference a former employee from an existing historical order. | Preserve the employee record and the historical reference. | BR-054, BR-008 |
 | Delete a populated category. | Reject. | BR-055 |
 | Delete an already dispatched order. | Reject. | BR-056 |
-| Delete an order whose deletion is permitted. | Remove order lines and carrier assignments atomically; release stock according to the agreed allocation policy. | BR-057 to BR-058 |
+| Delete an order whose deletion is permitted. | Remove order lines and carrier assignments atomically; restore the pending allocation exactly once. | BR-057 to BR-058 |
 
-## 14. Physical-design handoff
+| Additional HF-35 scenario | Expected result | Rule(s) |
+| --- | --- | --- |
+| Add a second CEO or commit an active workforce without a CEO. | Reject. | BR-010, BR-062 |
+| Terminate an employee who supervises other active employees without replacements. | Reject if the final hierarchy is invalid. | BR-068 |
+| Accept an order for six units split across repeated product lines. | Deduct six units once if sufficient stock exists. | BR-034, BR-036 |
+| Increase or decrease a pending allocation. | Apply the net change to stock atomically. | BR-036 |
+| Cancel an accepted pending order, then try to cancel it again. | Restore stock once; reject the repeated transition; retain historical records. | BR-036, BR-069 |
+| Attempt to dispatch a cancelled order or cancel a dispatched order. | Reject. | BR-069 |
+| Attempt to edit or delete a terminal order or its line/carrier history. | Reject. | BR-056 |
+| Supply excess decimal precision, nonblank-required text consisting only of spaces, or a future effective date. | Reject at the applicable validation boundary. | BR-064, BR-065, BR-067 |
+| Register a valid destination without a postal code. | Accept. | BR-066 |
 
-HF-33 retains all 61 rule identifiers and the 37 original questionnaire responses. The physical specification establishes the normalized schema, identifies constraints and records the proposed mechanisms for rules that require cross-row or transactional validation.
+## 14. Implementation handoff
 
-The final database model review must address open decisions before the corresponding implementation and tests. In particular, minimum participation, reporting-graph validation, stock allocation and conditional deletion require more than foreign keys alone. The acceptance scenarios in Section 13 have not been executed.
+HF-35 retains BR-001 through BR-061 and all 37 original questionnaire responses, and adds BR-062 through BR-070. The physical specification and implementation decisions define the enforcement plan. Minimum participation, reporting-graph validation, stock allocation, terminal-state protection and conditional deletion require more than foreign keys and row-level checks alone. The acceptance scenarios have not been executed.
 
 See [Physical Design](physical-design.md) for constraint names, all referential actions and indexing candidates, and [Data Dictionary](data-dictionary.md) for all column specifications.
