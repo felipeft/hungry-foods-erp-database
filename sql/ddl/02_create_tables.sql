@@ -23,3 +23,109 @@ CREATE TABLE erp.categories (
     CONSTRAINT pk_categories
         PRIMARY KEY (category_id)
 );
+
+
+-- 2. Master Data Tables
+
+-- customers
+CREATE TABLE erp.customers (
+    customer_id INTEGER GENERATED ALWAYS AS IDENTITY NOT NULL,
+    customer_name TEXT NOT NULL,
+    contact_name TEXT,
+    contact_title TEXT,
+    phone TEXT NOT NULL,
+    address TEXT,
+    city TEXT,
+    region TEXT,
+    country_code VARCHAR(3) NOT NULL,
+    postal_code TEXT,
+
+    CONSTRAINT pk_customers
+        PRIMARY KEY (customer_id)
+);
+
+-- employees
+CREATE TABLE erp.employees (
+    employee_id INTEGER GENERATED ALWAYS AS IDENTITY NOT NULL,
+    first_name TEXT NOT NULL,
+    last_name TEXT NOT NULL,
+    job_title TEXT NOT NULL,
+    is_ceo BOOLEAN NOT NULL DEFAULT FALSE,
+    birth_date DATE NOT NULL,
+    hire_date DATE NOT NULL,
+    termination_date DATE,
+    address TEXT,
+    city TEXT,
+    region TEXT,
+    country_code VARCHAR(3) NOT NULL,
+    postal_code TEXT,
+    phone TEXT,
+    phone_extension TEXT,
+
+    CONSTRAINT pk_employees
+        PRIMARY KEY (employee_id),
+
+    CONSTRAINT chk_employees_minimum_hire_age
+    CHECK (
+        isfinite(birth_date)
+        AND isfinite(hire_date)
+        AND hire_date >= birth_date + INTERVAL '16 years'
+    ),
+
+    CONSTRAINT chk_employees_termination_date
+        CHECK (
+            termination_date IS NULL
+            OR (
+                isfinite(termination_date)
+                AND termination_date >= hire_date
+            )
+        ),
+
+    CONSTRAINT chk_employees_ceo_active
+        CHECK (is_ceo = FALSE OR termination_date IS NULL)
+);
+
+-- shippers
+CREATE TABLE erp.shippers (
+    shipper_id INTEGER GENERATED ALWAYS AS IDENTITY NOT NULL,
+    shipper_name TEXT NOT NULL,
+    country_code VARCHAR(3) NOT NULL,
+    phone TEXT,
+
+    CONSTRAINT pk_shippers
+        PRIMARY KEY (shipper_id)
+);
+
+-- suppliers
+CREATE TABLE erp.suppliers (
+    supplier_id INTEGER GENERATED ALWAYS AS IDENTITY NOT NULL,
+    supplier_name TEXT NOT NULL,
+    country_code VARCHAR(3) NOT NULL,
+    phone TEXT,
+
+    CONSTRAINT pk_suppliers
+        PRIMARY KEY (supplier_id)
+);
+
+-- products
+CREATE TABLE erp.products (
+    product_id INTEGER GENERATED ALWAYS AS IDENTITY NOT NULL,
+    product_name TEXT NOT NULL,
+    category_id INTEGER NOT NULL,
+    unit_price NUMERIC(12, 2) NOT NULL,
+    units_in_stock INTEGER NOT NULL DEFAULT 0,
+    quantity_per_unit TEXT,
+    is_discontinued BOOLEAN NOT NULL DEFAULT FALSE,
+
+    CONSTRAINT pk_products
+        PRIMARY KEY (product_id),
+    
+    CONSTRAINT chk_products_unit_price
+    CHECK (
+        unit_price > 0
+        AND unit_price <> 'NaN'::NUMERIC
+    ),
+
+    CONSTRAINT chk_products_units_in_stock
+        CHECK (units_in_stock >= 0)
+);
