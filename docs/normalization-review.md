@@ -1,10 +1,10 @@
 # Database Normalization Review
 
-**Project:** Hungry Foods – ERP Database  
+**Project:** Hungry Foods - ERP Database  
 **Epic:** Database Modeling  
-**Task:** HF-32 — Review database normalization  
+**Task:** HF-32 - Review database normalization  
 **Target:** Third Normal Form (3NF)  
-**Status:** Analysis completed; approved model refinement pending artifact reconciliation
+**Status:** HF-32 completed; updated normalization assessment for HF-35
 
 ## 1. Purpose and scope
 
@@ -12,9 +12,9 @@ This document reviews the 12 relational entities defined during logical modeling
 
 The review is based on the [Business Rules](business-rules.md), [Data Dictionary](data-dictionary.md), [Logical Data Model](diagrams/logical-data-model.drawio), [Conceptual Data Model](diagrams/conceptual-data-model.drawio), and [Project Conventions](conventions.md).
 
-The reviewed baseline contains 12 tables and 69 attributes. The approved target removes one derived employee-status attribute, resulting in 68 attributes without changing the entities, keys or relationships.
+The HF-32 reviewed baseline contained 12 tables and 69 attributes. Removing one derived employee-status attribute (NR-001) produced the approved 68-attribute target. HF-35 later added is_ceo and cancel_date, bringing the current model to 70 attributes without changing entities, keys or relationships. Section 12 records the follow-up assessment; the original HF-32 counts remain for traceability.
 
-This is a design-level assessment, not an executed database test. Conclusions are conditional on the documented business semantics and candidate keys. No PostgreSQL-specific data types, constraints, indexes or implementation mechanisms are finalized here.
+This is a design-level assessment, not an executed database test. Conclusions are conditional on the documented business semantics and candidate keys. The normalization analysis concerns logical dependencies. Current PostgreSQL types, constraints and indexes are specified separately in [Physical Design](physical-design.md) and [Implementation Decisions](implementation-decisions.md).
 
 ## 2. Review methodology
 
@@ -50,7 +50,7 @@ Atomicity is assessed relative to the logical domains. An address, phone number 
 
 ## 3. Summary of results
 
-| Classification | Relation | 1NF | 2NF | 3NF — baseline | 3NF — approved target |
+| Classification | Relation | 1NF | 2NF | 3NF - baseline | 3NF - HF-32 target |
 | --- | --- | :---: | :---: | :---: | :---: |
 | Reference Data | `countries` | Pass | Pass | Pass | Pass |
 | Reference Data | `categories` | Pass | Pass | Pass | Pass |
@@ -66,7 +66,7 @@ Atomicity is assessed relative to the logical domains. An address, phone number 
 | Associative Entity | `order_shippers` | Pass | Pass | Pass | Pass |
 | **Total** | **12 relations** | **12/12** | **12/12** | **11 pass; 1 conditional** | **12/12 after refinement** |
 
-All passes are relative to the documented dependency set. The target assessment is a conclusion about the approved logical design, not verification that the updated Draw.io and documentation files have already been committed.
+All passes are relative to the documented dependency set. The HF-32 target assessment is a design-level conclusion about the approved logical dependencies. The HF-35 follow-up in Section 12 confirms that the additional facts do not introduce a new normalization problem.
 
 ## 4. Reference Data
 
@@ -92,7 +92,7 @@ country_name → country_code
 | 2NF | Pass | No non-prime attributes or partial dependencies exist. |
 | 3NF | Pass | Both non-trivial determinants are candidate keys. |
 
-**Finding / improvement:** None required. The uniqueness of the canonical country name is an adopted business rule, not an assumption that every real-world country name is universally unambiguous. The code standard and name comparison semantics remain open under OD-008.
+**Finding / improvement:** None required. The uniqueness of the canonical country name is an adopted business rule, not an assumption that every real-world country name is universally unambiguous. The original HF-32 review left code and name comparison details open; HF-35 adopts ISO alpha-3 codes and uniqueness of trimmed, case-normalized names under OD-008.
 
 **Final assessment:** Retain the relation; 3NF compliant under the documented dependencies.
 
@@ -130,7 +130,7 @@ The optional description is not a candidate key: different categories may share 
 
 **Data grain:** One registered customer.  
 **Candidate and primary key:** `{customer_id}`.  
-**Business-rule basis:** BR-001–006, BR-037–039, BR-053; OD-008.
+**Business-rule basis:** BR-001-006, BR-037-039, BR-053; OD-008.
 
 Relevant functional dependencies:
 
@@ -168,7 +168,7 @@ If the last dependency were guaranteed, a chain from `customer_id` through the c
 
 **Data grain:** One registered employee.  
 **Candidate and primary key:** `{employee_id}`.  
-**Business-rule basis:** BR-007–012, BR-049, BR-054; OD-007, OD-009.
+**Business-rule basis:** BR-007-012, BR-049, BR-054; OD-007, OD-009.
 
 Relevant functional dependencies in the reviewed baseline:
 
@@ -217,13 +217,13 @@ employee_id → {first_name, last_name, job_title, birth_date,
 
 The target has 14 attributes. It satisfies 1NF and 2NF for the same reasons as the baseline. Under the documented target dependencies, every established non-trivial determinant is the candidate key and the redundant status is no longer stored. No new table, foreign key or cardinality change is necessary.
 
-**Final assessment:** Approved target is 3NF compliant under the documented dependencies, subject to applying and reconciling NR-001 in the project artifacts.
+**Final assessment:** Approved target is 3NF compliant under the documented dependencies, NR-001 has been incorporated into the current model; see the HF-35 follow-up for the independent is_ceo role flag.
 
 ### 5.3. `shippers`
 
 **Data grain:** One shipping company.  
 **Candidate and primary key:** `{shipper_id}`.  
-**Business-rule basis:** BR-040–042, BR-050.
+**Business-rule basis:** BR-040-042, BR-050.
 
 Relevant functional dependencies:
 
@@ -249,7 +249,7 @@ Neither the shipping-company name nor the phone number is established as unique.
 
 **Data grain:** One supplier.  
 **Candidate and primary key:** `{supplier_id}`.  
-**Business-rule basis:** BR-015–016, BR-059; OD-003, OD-007.
+**Business-rule basis:** BR-015-016, BR-059; OD-003, OD-007.
 
 Relevant functional dependencies:
 
@@ -275,7 +275,7 @@ Supplier names and telephone numbers are not established as unique. A country ca
 
 **Data grain:** One registered product.  
 **Candidate and primary key:** `{product_id}`.  
-**Business-rule basis:** BR-013, BR-015, BR-017–021, BR-034, BR-051–052; OD-005, OD-008.
+**Business-rule basis:** BR-013, BR-015, BR-017-021, BR-034, BR-051-052; OD-005, OD-008.
 
 Relevant functional dependencies:
 
@@ -302,7 +302,7 @@ Category names and supplier registration data are not duplicated in the product 
 | 2NF | Pass | No partial dependencies exist. |
 | 3NF | Pass | The established non-trivial determinant is product_id, a candidate key. |
 
-**Finding / improvement:** No confirmed normalization violation. Inventory accounting, concurrent allocation and packaging semantics remain open. Introduce an inventory movement relation only if future auditability or stock-history requirements justify it.
+**Finding / improvement:** No confirmed normalization violation. Inventory accounting is not a normalization issue. HF-35 defines stock deduction at acceptance, net adjustments for pending orders, and restoration on cancellation or eligible deletion; concurrency enforcement remains implementation work. Introduce an inventory movement relation only if future auditability or stock-history requirements justify it.
 
 **Final assessment:** Retain the relation; 3NF compliant under the documented dependencies.
 
@@ -312,7 +312,7 @@ Category names and supplier registration data are not duplicated in the product 
 
 **Data grain:** One customer order.  
 **Candidate and primary key:** `{order_id}`.  
-**Business-rule basis:** BR-001–002, BR-006–008, BR-023, BR-037–048, BR-056–058; OD-004, OD-007, OD-008.
+**Business-rule basis:** BR-001-002, BR-006-008, BR-023, BR-037-048, BR-056-058; OD-004, OD-007, OD-008.
 
 Relevant functional dependencies:
 
@@ -332,7 +332,7 @@ order_id → {customer_id, employee_id, order_date, ship_date,
 | `delivery_postal_code → delivery_city` | Not established across the international geographic scope. |
 | `{delivery_country_code, delivery_postal_code} → {delivery_city, delivery_region}` | Not established; the same limitation applies as for customer postal addresses. |
 
-Delivery destination attributes represent the destination recorded for an individual order. They do not represent the customer's current registered address. A change in the latter must not retroactively change historical orders (BR-006, BR-037–039). This is intentional preservation of a distinct fact, rather than duplication of the same current fact.
+Delivery destination attributes represent the destination recorded for an individual order. They do not represent the customer's current registered address. A change in the latter must not retroactively change historical orders (BR-006, BR-037-039). This is intentional preservation of a distinct fact, rather than duplication of the same current fact.
 
 Product lines and carrier assignments are represented by separate relations. Freight and dispatch date remain order-level facts under the adopted multi-carrier baseline (BR-048); the model does not represent individual shipments or partial dispatch events.
 
@@ -344,7 +344,7 @@ Product lines and carrier assignments are represented by separate relations. Fre
 | 2NF | Pass | No partial dependencies exist. |
 | 3NF | Pass | The established non-trivial determinant is order_id, a candidate key. |
 
-**Finding / improvement:** None required for normalization. Geographic standardization, shipping semantics and lifecycle validation remain open. Do not replace the delivery snapshot with a reference to the customer's mutable current address.
+**Finding / improvement:** None required for normalization. Geographic standardization and lifecycle enforcement are separate concerns. HF-35 selects full-order dispatch and adds an independent order-level cancellation date; see Section 12. Do not replace the delivery snapshot with a reference to the customer's mutable current address.
 
 **Final assessment:** Retain the relation; 3NF compliant under the documented dependencies.
 
@@ -352,7 +352,7 @@ Product lines and carrier assignments are represented by separate relations. Fre
 
 **Data grain:** One individual order line.  
 **Candidate and primary key:** `{order_detail_id}`.  
-**Business-rule basis:** BR-022–036, BR-051, BR-057; OD-005, OD-006.
+**Business-rule basis:** BR-022-036, BR-051, BR-057; OD-005, OD-006.
 
 Relevant functional dependencies:
 
@@ -381,7 +381,7 @@ Gross and net line amounts are not stored. If defined strictly as deterministic 
 {quantity, unit_price, discount_percentage} → net_amount
 ```
 
-Under fixed formula and rounding semantics, these determinants are not superkeys and the dependent amount attributes would not be prime; the expanded relation would violate 3NF. Calculate the amounts in queries or views instead. The monetary scale, currency, rounding and transaction-price boundary policies remain open under OD-006.
+Under fixed formula and rounding semantics, these determinants are not superkeys and the dependent amount attributes would not be prime; the expanded relation would violate 3NF. Calculate the amounts in queries or views instead. HF-35 specifies BRL, exact decimal storage, positive finite prices, inclusive percentage discounts and rounding each net line amount before aggregation under OD-006.
 
 | Review criterion | Result | Justification |
 | --- | --- | --- |
@@ -403,7 +403,7 @@ These relations have two attributes each, both belonging to the single composite
 
 **Data grain:** One directed employee-supervisor association.  
 **Candidate and primary key:** `{employee_id, supervisor_id}`.  
-**Business-rule basis:** BR-009–010; OD-001, OD-007, OD-009.
+**Business-rule basis:** BR-009-010; OD-001, OD-007, OD-009.
 
 Functional dependencies:
 
@@ -430,7 +430,7 @@ No non-trivial dependencies are established. `employee_id → supervisor_id` doe
 
 **Data grain:** One product-supplier association.  
 **Candidate and primary key:** `{product_id, supplier_id}`.  
-**Business-rule basis:** BR-015–016; OD-003, OD-007.
+**Business-rule basis:** BR-015-016; OD-003, OD-007.
 
 Functional dependencies:
 
@@ -457,7 +457,7 @@ No non-trivial dependencies are established. A product may have several supplier
 
 **Data grain:** One order-shipper association.  
 **Candidate and primary key:** `{order_id, shipper_id}`.  
-**Business-rule basis:** BR-040–042, BR-048, BR-058; OD-004, OD-007.
+**Business-rule basis:** BR-040-042, BR-048, BR-058; OD-004, OD-007.
 
 Functional dependencies:
 
@@ -501,14 +501,14 @@ No non-trivial dependencies are established. An order can use multiple shipping 
 | `order_details.unit_price` | Agreed transaction unit price per order line. | Retain; not derived from the current catalog. |
 | `customers.address` and related attributes | Customer's current registered address. | Retain. |
 | `orders.delivery_address` and related attributes | Destination recorded for one order. | Retain as a separate historical fact. |
-| `products.units_in_stock` | Current available balance in the existing inventory model. | Retain; stock accounting remains open. |
+| `products.units_in_stock` | Current available balance in the existing inventory model. | Retain; stock accounting policy specified in HF-35. |
 | Gross and net line amounts | Values calculated from quantity, transaction price and discount. | Derive when required; do not add independently stored amounts. |
-| Total units sold | Aggregation of eligible sales lines. | Derive once cancellation and reporting policies are defined. |
+| Total units sold | Aggregation of eligible sales lines. | Derive from qualifying non-cancelled transaction lines; distinguish accepted demand from dispatched sales. |
 | Employee active status | Whether an employee has an effective recorded termination under the approved policy. | Derive; remove the stored attribute. |
 
 Normalization does not require eliminating every repeated value or every similar-looking attribute. The relevant question is whether the attributes represent the same fact at the same grain and whether the established functional dependencies satisfy the target normal form.
 
-## 9. Approved structural refinement — NR-001
+## 9. Approved structural refinement - NR-001
 
 | Field | Decision |
 | --- | --- |
@@ -519,7 +519,7 @@ Normalization does not require eliminating every repeated value or every similar
 | Issue | Potential redundant status and update anomaly under an effective-termination-only policy. |
 | Resolution | Remove the stored `is_active` attribute; derive active status from `termination_date`. |
 | Decision status | Approved during HF-32. |
-| Artifact status | Pending reconciliation of the logical model, business rules and data dictionary. |
+| Artifact status | NR-001 incorporated into the completed HF-32 model and later revisions. |
 
 ### 9.1. Approved employment-status policy
 
@@ -530,7 +530,7 @@ For the current ERP scope, an employee is considered active if no effective term
 | Absent / NULL | TRUE |
 | Effective termination date | FALSE |
 
-The termination date must represent an actual termination event and must not precede the hiring date. Rehire semantics, historical employment periods and future lifecycle extensions remain open; the current one-row-per-employee baseline does not model separate employment periods.
+The termination date must represent an actual termination event and must not precede the hiring date. Rehire and historical employment periods are outside the current scope, as confirmed in HF-35. The one-row-per-employee model does not represent separate employment periods.
 
 ### 9.2. Design alternatives considered
 
@@ -553,7 +553,7 @@ END AS is_active
 
 The derived alias may appear in views and query results; it is not an attribute stored independently in the base relation. Physical modeling will specify data types and validation of effective termination dates. The existing hierarchy and employee references remain intact.
 
-### 9.4. Structural impact
+### 9.4. Structural impact at HF-32
 
 | Metric | Reviewed baseline | Approved target |
 | --- | ---: | ---: |
@@ -571,29 +571,29 @@ No conceptual entity, primary or foreign key, cardinality or relationship type c
 
 ## 10. Integrity requirements and physical-design handoff
 
-A relation can satisfy 3NF while containing data that violates business rules. Normalization alone does not enforce referential integrity, valid numeric ranges, date order, hierarchy acyclicity, minimum participation or inventory consistency. Those requirements remain part of subsequent physical design and validation.
+A relation can satisfy 3NF while violating business rules. Normalization alone does not enforce referential integrity, numeric ranges, dates, hierarchy acyclicity, minimum participation or stock consistency. HF-35 resolves the business policies below; implementation remains a separate task.
 
-| Topic | Required follow-up | Traceability |
+| Topic | Approved policy and required implementation follow-up | Traceability |
 | --- | --- | --- |
-| Minimum participation | Specify valid transaction boundaries for orders with lines and carriers, categories with products, and product-supplier links. | BR-014–016, BR-023, BR-035, BR-041; OD-003 |
-| Employee hierarchy | Specify unambiguous CEO identification, active non-CEO participation, prohibition of self-supervision and cycles, supervisor eligibility and succession. | BR-009–010, BR-054; OD-001, OD-007, OD-009 |
-| Employment lifecycle | Validate birth/hire chronology, minimum hiring age and effective termination dates; determine rehire and inactive-employee assignment policies. | BR-011–012, BR-054; NR-001; OD-007 |
-| Inventory | Aggregate repeated product lines, prevent concurrent over-allocation, and define reservation, deduction and release policies. | BR-019, BR-021, BR-034–036; OD-005 |
-| Prices and quantities | Enforce positive catalog prices and whole-number order quantities; finalize transaction-price limits, discount range, currency and rounding. | BR-018, BR-026–033; OD-006 |
-| Shipping | Enforce date ordering and non-negative freight; clarify operational dispatch semantics and partial shipments. | BR-041–048; OD-004 |
-| Historical retention | Specify deletion restrictions, cancellation, eligible order deletion and retention of related historical records. | BR-052–058; OD-007 |
-| Reference domains | Finalize country-code format, name uniqueness comparison, packaging semantics and attribute-level validation. | BR-004, BR-038, BR-049–050, BR-059–061; OD-008 |
+| Minimum participation | Validate final committed state of atomic operations for required associations. | BR-014-016, BR-023, BR-035, BR-041, BR-070; OD-003 |
+| Employee hierarchy | Explicit CEO role, exactly one when workforce is active; active-only reporting links, no cycles and atomic succession. | BR-009-010, BR-062, BR-068; OD-001, OD-007, OD-009 |
+| Employment lifecycle | Age at hire at least 16, effective date ordering and retention of former employees; rehire outside scope. | BR-011-012, BR-054, BR-067; NR-001 |
+| Inventory | Deduct on acceptance, adjust pending allocations, restore on cancellation/eligible deletion and prevent concurrent over-allocation. | BR-019, BR-021, BR-034-036; OD-005 |
+| Prices and quantities | Positive integer quantities, positive finite BRL prices, inclusive percentage discounts and line-level rounding. | BR-018, BR-026-033, BR-063-064; OD-006 |
+| Shipping | Full-order dispatch, multiple carriers, non-negative freight, optional delivery postal code. | BR-041-048, BR-066; OD-004 |
+| Historical retention | Preserve terminal orders, former employees, referenced customers and products; allow only eligible pending-order deletion. | BR-052-058, BR-069; OD-007 |
+| Reference domains | ISO alpha-3 codes, trimmed case-insensitive name uniqueness, nonblank mandatory text and optional text as NULL. | BR-060-061, BR-065; OD-008 |
 
-These issues are not additional confirmed normalization violations. Their implementation strategies are outside this task and must not be represented as completed merely because the logical model has been reviewed.
+These requirements are not additional normalization violations. See [Physical Design](physical-design.md) and [Implementation Decisions](implementation-decisions.md) for enforcement specifications and open technical work.
 
 ## 11. Documentation reconciliation and acceptance
 
-### 11.1. Required repository updates
+### 11.1. HF-32 repository updates (historical)
 
 | Artifact | Required change |
 | --- | --- |
 | `docs/diagrams/logical-data-model.drawio` | Remove `employees.is_active`; retain `termination_date` and all existing keys and relationships. |
-| `docs/diagrams/logical-data-model.png` | Export the revised logical model. |
+| `docs/diagrams/logical-data-model.drawio.png` | Export the revised logical model. |
 | `docs/diagrams/conceptual-data-model.drawio` and `.png` | No structural change required. |
 | `docs/business-rules.md` | Refine BR-054, preserve its ID and Q34 history, and update employee-status notes, lifecycle decision register and acceptance scenario. |
 | `docs/data-dictionary.md` | Remove the stored is_active entry, document derived status and effective termination semantics, update attribute counts (14 for employees; 68 total), and reconcile references to NR-001 and OD-007. |
@@ -622,7 +622,7 @@ These are review and future validation scenarios; they have not been executed ag
 | Store two lines for the same product in one order. | Allowed subject to stock and other business rules; distinct line identifiers are retained. |
 | Repeat an identical product-supplier, employee-supervisor or order-shipper pair. | Reject under the composite key. |
 
-### 11.3. HF-32 acceptance checklist
+### 11.3. HF-32 acceptance checklist (historical)
 
 - [x] All 12 relations reviewed using their documented data grain.
 - [x] Candidate keys and relevant functional dependencies identified.
@@ -633,16 +633,71 @@ These are review and future validation scenarios; they have not been executed ag
 - [x] Potential data anomalies and historical data preservation documented.
 - [x] NR-001 approved and its impact documented.
 - [x] Normalization review document prepared.
-- [ ] Revised logical Draw.io model and PNG reconciled with NR-001.
-- [ ] Business rules and data dictionary reconciled with the approved target.
-- [ ] Final attribute counts, keys and relationship consistency verified against updated artifacts.
-- [ ] README and review status updated.
-- [ ] Pull request reviewed and merged; HF-32 closed.
+- [x] Revised logical Draw.io model and PNG reconciled with NR-001.
+- [x] Business rules and data dictionary reconciled with the approved target.
+- [x] Final attribute counts, keys and relationship consistency verified against updated artifacts.
+- [x] README and review status updated.
+- HF-32 is complete according to the project workflow; historical PR details remain in GitHub and Jira.
 
-## 12. Conclusion
+## 12. HF-35 follow-up normalization assessment
 
-The logical-model review found no confirmed normalization violations in 11 relations and identified one conditional employment-status redundancy in the baseline `employees` relation. NR-001 resolves this issue under the approved effective-termination-only policy without introducing a new table or changing any relationship.
+The HF-35 implementation decision review introduced two new attributes and refined one domain. These changes are assessed against the original normalization findings rather than replacing the HF-32 history.
 
-The approved target comprises 12 relations, 68 attributes, 12 primary keys, two alternate keys and 16 foreign-key relationships. All 12 target relations satisfy 1NF, 2NF and 3NF under the documented functional dependencies and scope assumptions.
+### 12.1. Employee CEO role
 
-Completion of artifact reconciliation and pull-request review will establish the normalized logical baseline for **Design physical data model**. Physical implementation and executed validation remain subsequent tasks.
+The new attribute `employees.is_ceo` represents the current CEO role, not active employment. The employee identifier remains the only candidate key.
+
+Current relevant dependency:
+
+```text
+employee_id → {first_name, last_name, job_title, is_ceo,
+               birth_date, hire_date, termination_date, address,
+               city, region, country_code, postal_code,
+               phone, phone_extension}
+```
+
+Neither the free-text job title nor the absence of a termination date determines the CEO flag. Other active employees have is_ceo = FALSE; a former employee must also have is_ceo = FALSE. At most one TRUE value is permitted, but FALSE is shared among employees, so the flag is not a candidate key. Conditional role and hierarchy rules are integrity constraints, not an unconditional non-key functional dependency over the employee relation.
+
+The new flag is an independent organizational fact, unlike the redundant is_active value removed through NR-001. All three normal forms continue to hold under the documented dependencies. The current relation contains 15 attributes.
+
+### 12.2. Order cancellation
+
+The new attribute `orders.cancel_date` records the effective cancellation date of an individual order. The current dependency is:
+
+```text
+order_id → {customer_id, employee_id, order_date, ship_date,
+            cancel_date, freight_cost, delivery_recipient,
+            delivery_address, delivery_country_code,
+            delivery_city, delivery_region, delivery_postal_code}
+```
+
+The mutual-exclusion rule for ship_date and cancel_date restricts valid states; neither event date universally determines the other. In particular, many orders may lack a dispatch date while having different cancellation dates or no cancellation date. The order identifier remains the candidate key.
+
+Order status is derived from the presence of the two dates, not stored independently, avoiding contradictory representations. The new relation contains 13 attributes and continues to satisfy 1NF, 2NF and 3NF. Making delivery_postal_code nullable does not introduce a repeating group, partial dependency or transitive dependency. No trusted functional dependency from postal code to other location fields is assumed.
+
+### 12.3. Alternate keys
+
+HF-35 defines country and category name uniqueness using trimmed, case-normalized values. The logical candidate keys remain the respective code or identifier and the business name interpreted according to this comparison policy. Unique expression indexes implement this policy. No new determinant or decomposition is required.
+
+### 12.4. Reconciled counts
+
+| Metric | HF-32 reviewed baseline | HF-32 approved target | HF-35 current target |
+| --- | ---: | ---: | ---: |
+| Relations | 12 | 12 | 12 |
+| Attributes in employees | 15 | 14 | 15 |
+| Attributes in orders | 12 | 12 | 13 |
+| Total attributes | 69 | 68 | 70 |
+| Primary keys | 12 | 12 | 12 |
+| Alternate keys | 2 | 2 | 2 |
+| Foreign-key relationships | 16 | 16 | 16 |
+| Composite primary keys | 3 | 3 | 3 |
+| Identifying relationships | 6 | 6 | 6 |
+| Non-identifying relationships | 10 | 10 | 10 |
+
+The current model contains 49 mandatory and 21 nullable attributes. No additional decomposition or relationship change is needed for the HF-35 refinements.
+
+## 13. Conclusion
+
+HF-32 identified a conditional employment-status redundancy and resolved it with NR-001. The HF-35 refinements add independent facts and preserve that resolution. All 12 current relations satisfy 1NF, 2NF and 3NF under the documented functional dependencies and business scope. No claim is made about dependencies not established by the requirements.
+
+The current target comprises 12 relations, 70 attributes, 12 primary keys, two alternate keys and 16 foreign-key relationships. Reconcile the final documentation and diagram exports in the HF-35 pull request. PostgreSQL implementation and executed validation remain subsequent tasks.

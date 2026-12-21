@@ -1,9 +1,9 @@
 # Physical Database Design
 
-**Project:** Hungry Foods — ERP Database  
-**Epic:** Database Modeling  
-**Task:** HF-33 — Design physical data model in Draw.io  
-**Status:** Physical design specified — ready for final artifact and pull-request review  
+**Project:** Hungry Foods - ERP Database  
+**Project stage:** Database Implementation  
+**Origin:** HF-33 physical design; revised during HF-35  
+**Status:** Design specified; SQL implementation and testing pending  
 **DBMS:** PostgreSQL  
 **Target schema:** erp
 
@@ -11,9 +11,9 @@
 
 This document translates the normalized logical model into a PostgreSQL-specific physical design. It records the column definitions, key-generation strategies, constraint inventory, referential actions, indexing candidates and implementation handoff. It accompanies the [editable physical model](diagrams/physical-data-model.drawio) and [image export](diagrams/physical-data-model.drawio.png).
 
-The design follows the [Project Conventions](conventions.md), [Requirements](requirements.md), [Business Rules](business-rules.md), [Data Dictionary](data-dictionary.md) and [Normalization Review](normalization-review.md). All 12 tables and 68 attributes from the approved HF-32 target are preserved. NR-001 remains in effect: employment status is derived from termination_date, not stored separately.
+The design follows the [Project Conventions](conventions.md), [Requirements](requirements.md), [Business Rules](business-rules.md), [Data Dictionary](data-dictionary.md) and [Normalization Review](normalization-review.md). The 12 relations from HF-32 are preserved. HF-35 extends the 68-attribute baseline to 70 columns by adding is_ceo and cancel_date, and makes delivery_postal_code nullable. NR-001 remains in effect: employment status is derived from termination_date, not stored separately.
 
-This document is a specification, not executable DDL or evidence of a deployed schema. Business semantics that remain open are identified explicitly. The final database-model review must resolve decisions that affect implementation, or record a justified, bounded deferral before the affected code and tests are introduced.
+This document is a specification, not executable DDL or evidence of a deployed schema. The business policies are specified in [Implementation Decisions](implementation-decisions.md). Exact implementation mechanisms and validation work are identified separately from approved business behavior.
 
 ## 2. Database architecture and design metrics
 
@@ -27,16 +27,18 @@ This document is a specification, not executable DDL or evidence of a deployed s
 | Identifier convention | Lowercase English snake_case; schema-qualified objects in SQL scripts |
 | Relational design | 3NF under documented dependencies and scope assumptions |
 | Tables | 12 |
-| Columns | 68 |
-| Mandatory / nullable columns | 49 / 19 |
+| Columns | 70 |
+| Mandatory / nullable columns | 49 / 21 |
 | Primary keys | 12 (8 surrogate, 1 natural, 3 composite) |
 | Alternate keys | 2 |
 | Foreign keys | 16 |
 | Identifying / non-identifying relationships | 6 / 10 |
 | Identity columns | 8 |
-| Explicit defaults (excluding identity generation) | 3 |
-| Named baseline check conditions | 11 |
-| Automatic B-tree indexes | 14 (12 PK, 2 UNIQUE) |
+| Explicit defaults (excluding identity generation) | 4 |
+| Named baseline check conditions | 14 |
+| Automatic B-tree indexes | 12 (PK) |
+| Explicit unique expression indexes | 2 |
+| Explicit partial unique indexes | 1 |
 | Additional FK indexing candidates | 13 |
 
 The name hungry_foods is a design target, not confirmation of a rename. Verify version, database name, encoding, collation and time zone before running deployment scripts.
@@ -48,21 +50,21 @@ The name hungry_foods is a design target, not confirmation of a rename. Verify v
 | INTEGER | 21 | Numeric identifiers, stock and quantities; adequate for the portfolio-scale workload. Reassess high-volume identifiers before approaching the integer range limit. |
 | TEXT | 31 | Names, addresses, contacts, packaging, phone numbers and postal codes; no arbitrary length limits. |
 | VARCHAR(3) | 6 | ISO 3166-1 alpha-3 country code and five matching foreign keys. |
-| DATE | 5 | Calendar dates, without invented event timestamps. |
+| DATE | 6 | Calendar dates, without invented event timestamps. |
 | NUMERIC(12,2) | 3 | Exact monetary storage for catalog price, historical line price and freight; ten integer digits and two fractional digits. |
 | NUMERIC(5,2) | 1 | Percentage points, not fractions; 0.00 to 100.00 inclusive. |
-| BOOLEAN | 1 | Product discontinuation flag. |
-| **Total** | **68** | |
+| BOOLEAN | 2 | Current CEO role and product discontinuation flags. |
+| **Total** | **70** | |
 
 Design details:
 
 - Textual phone numbers, extensions and postal codes preserve leading zeros, international formats and punctuation.
 - Country codes use uppercase three-letter format. Length and character checks do not establish ISO membership; controlled reference loading must do so.
 - Monetary values use exact decimals, not floating-point types. NUMERIC(12,2) has a maximum finite positive value of 9,999,999,999.99. Reject special NaN values in money checks; a positive-only predicate is insufficient in PostgreSQL. The bounded percentage check excludes NaN.
-- The selected precision and scale are provisional for a common currency; currency identification, rounding stage, corrections and taxes are not finalized (OD-006). Do not aggregate mixed currencies.
+- All money is in BRL. Derive net line amounts rounded to two decimals before summing them and adding freight once. Do not silently round input to the column scale: reject unrepresentable values before conversion. Taxes, exchange rates and multicurrency transactions are out of scope (OD-006).
 - A positive whole stored INTEGER does not prove the original input was a whole number. Validate numeric quantities before type conversion in a controlled write interface; direct writes that bypass those validations must be restricted for operational use.
-- A missing optional value is NULL, not zero, an empty string or a placeholder. Required text should reject blank or whitespace-only input; exact whitespace normalization and name comparison remain to be specified (OD-008).
-- Default 0 for units_in_stock assumes newly registered inventory has not been received; FALSE for is_discontinued assumes a product starts in the regular catalog; default 0 for discount_percentage assumes no discount unless explicitly supplied. Freight cost has no default, because free freight is an explicit decision. No calendar date defaults are introduced, preserving explicit historical entry.
+- A missing optional value is NULL, not zero, an empty string or a placeholder. Required text must reject blank or whitespace-only input. Country and category name uniqueness uses a trimmed, case-normalized comparison; accents are not treated as equivalent by policy (OD-008). Missing delivery postal code is allowed.
+- Default 0 for units_in_stock assumes newly registered inventory has not been received; FALSE for is_discontinued assumes a product starts in the regular catalog; default 0 for discount_percentage assumes no discount unless explicitly supplied. Default FALSE for is_ceo identifies an ordinary employee unless explicitly assigned the CEO role. Freight cost has no default, because free freight is an explicit decision. No calendar date defaults are introduced, preserving explicit historical entry.
 
 ## 4. Physical column dictionary
 
@@ -81,71 +83,72 @@ The following inventory describes the current physical model. "None" means no ex
 | --- | --- | :---: | --- | --- | :---: |
 | `category_id` | `INTEGER` | No | Identity (ALWAYS) | PK | Yes |
 | `category_name` | `TEXT` | No | None | AK | Yes |
-| `description` | `TEXT` | Yes | None | — | No |
+| `description` | `TEXT` | Yes | None | - | No |
 
 ### 4.3. `customers`
 
 | Column | PostgreSQL type | Nullable | Default / generation | Key | Individually unique |
 | --- | --- | :---: | --- | --- | :---: |
 | `customer_id` | `INTEGER` | No | Identity (ALWAYS) | PK | Yes |
-| `customer_name` | `TEXT` | No | None | — | No |
-| `contact_name` | `TEXT` | Yes | None | — | No |
-| `contact_title` | `TEXT` | Yes | None | — | No |
-| `phone` | `TEXT` | No | None | — | No |
-| `address` | `TEXT` | Yes | None | — | No |
-| `city` | `TEXT` | Yes | None | — | No |
-| `region` | `TEXT` | Yes | None | — | No |
+| `customer_name` | `TEXT` | No | None | - | No |
+| `contact_name` | `TEXT` | Yes | None | - | No |
+| `contact_title` | `TEXT` | Yes | None | - | No |
+| `phone` | `TEXT` | No | None | - | No |
+| `address` | `TEXT` | Yes | None | - | No |
+| `city` | `TEXT` | Yes | None | - | No |
+| `region` | `TEXT` | Yes | None | - | No |
 | `country_code` | `VARCHAR(3)` | No | None | FK | No |
-| `postal_code` | `TEXT` | Yes | None | — | No |
+| `postal_code` | `TEXT` | Yes | None | - | No |
 
 ### 4.4. `employees`
 
 | Column | PostgreSQL type | Nullable | Default / generation | Key | Individually unique |
 | --- | --- | :---: | --- | --- | :---: |
 | `employee_id` | `INTEGER` | No | Identity (ALWAYS) | PK | Yes |
-| `first_name` | `TEXT` | No | None | — | No |
-| `last_name` | `TEXT` | No | None | — | No |
-| `job_title` | `TEXT` | No | None | — | No |
-| `birth_date` | `DATE` | No | None | — | No |
-| `hire_date` | `DATE` | No | None | — | No |
-| `termination_date` | `DATE` | Yes | None | — | No |
-| `address` | `TEXT` | Yes | None | — | No |
-| `city` | `TEXT` | Yes | None | — | No |
-| `region` | `TEXT` | Yes | None | — | No |
+| `first_name` | `TEXT` | No | None | - | No |
+| `last_name` | `TEXT` | No | None | - | No |
+| `job_title` | `TEXT` | No | None | - | No |
+| `is_ceo` | `BOOLEAN` | No | `FALSE` | - | No |
+| `birth_date` | `DATE` | No | None | - | No |
+| `hire_date` | `DATE` | No | None | - | No |
+| `termination_date` | `DATE` | Yes | None | - | No |
+| `address` | `TEXT` | Yes | None | - | No |
+| `city` | `TEXT` | Yes | None | - | No |
+| `region` | `TEXT` | Yes | None | - | No |
 | `country_code` | `VARCHAR(3)` | No | None | FK | No |
-| `postal_code` | `TEXT` | Yes | None | — | No |
-| `phone` | `TEXT` | Yes | None | — | No |
-| `phone_extension` | `TEXT` | Yes | None | — | No |
+| `postal_code` | `TEXT` | Yes | None | - | No |
+| `phone` | `TEXT` | Yes | None | - | No |
+| `phone_extension` | `TEXT` | Yes | None | - | No |
 
 ### 4.5. `shippers`
 
 | Column | PostgreSQL type | Nullable | Default / generation | Key | Individually unique |
 | --- | --- | :---: | --- | --- | :---: |
 | `shipper_id` | `INTEGER` | No | Identity (ALWAYS) | PK | Yes |
-| `shipper_name` | `TEXT` | No | None | — | No |
+| `shipper_name` | `TEXT` | No | None | - | No |
 | `country_code` | `VARCHAR(3)` | No | None | FK | No |
-| `phone` | `TEXT` | Yes | None | — | No |
+| `phone` | `TEXT` | Yes | None | - | No |
 
 ### 4.6. `suppliers`
 
 | Column | PostgreSQL type | Nullable | Default / generation | Key | Individually unique |
 | --- | --- | :---: | --- | --- | :---: |
 | `supplier_id` | `INTEGER` | No | Identity (ALWAYS) | PK | Yes |
-| `supplier_name` | `TEXT` | No | None | — | No |
+| `supplier_name` | `TEXT` | No | None | - | No |
 | `country_code` | `VARCHAR(3)` | No | None | FK | No |
-| `phone` | `TEXT` | Yes | None | — | No |
+| `phone` | `TEXT` | Yes | None | - | No |
 
 ### 4.7. `products`
 
 | Column | PostgreSQL type | Nullable | Default / generation | Key | Individually unique |
 | --- | --- | :---: | --- | --- | :---: |
 | `product_id` | `INTEGER` | No | Identity (ALWAYS) | PK | Yes |
-| `product_name` | `TEXT` | No | None | — | No |
+| `product_name` | `TEXT` | No | None | - | No |
 | `category_id` | `INTEGER` | No | None | FK | No |
-| `unit_price` | `NUMERIC(12,2)` | No | None | — | No |
-| `units_in_stock` | `INTEGER` | No | `0` | — | No |
-| `quantity_per_unit` | `TEXT` | Yes | None | — | No |
-| `is_discontinued` | `BOOLEAN` | No | `FALSE` | — | No |
+| `unit_price` | `NUMERIC(12,2)` | No | None | - | No |
+| `units_in_stock` | `INTEGER` | No | `0` | - | No |
+| `quantity_per_unit` | `TEXT` | Yes | None | - | No |
+| `is_discontinued` | `BOOLEAN` | No | `FALSE` | - | No |
 
 ### 4.8. `orders`
 
@@ -154,15 +157,16 @@ The following inventory describes the current physical model. "None" means no ex
 | `order_id` | `INTEGER` | No | Identity (ALWAYS) | PK | Yes |
 | `customer_id` | `INTEGER` | No | None | FK | No |
 | `employee_id` | `INTEGER` | No | None | FK | No |
-| `order_date` | `DATE` | No | None | — | No |
-| `ship_date` | `DATE` | Yes | None | — | No |
-| `freight_cost` | `NUMERIC(12,2)` | No | None | — | No |
-| `delivery_recipient` | `TEXT` | No | None | — | No |
-| `delivery_address` | `TEXT` | No | None | — | No |
+| `order_date` | `DATE` | No | None | - | No |
+| `ship_date` | `DATE` | Yes | None | - | No |
+| `cancel_date` | `DATE` | Yes | None | - | No |
+| `freight_cost` | `NUMERIC(12,2)` | No | None | - | No |
+| `delivery_recipient` | `TEXT` | No | None | - | No |
+| `delivery_address` | `TEXT` | No | None | - | No |
 | `delivery_country_code` | `VARCHAR(3)` | No | None | FK | No |
-| `delivery_city` | `TEXT` | No | None | — | No |
-| `delivery_region` | `TEXT` | Yes | None | — | No |
-| `delivery_postal_code` | `TEXT` | No | None | — | No |
+| `delivery_city` | `TEXT` | No | None | - | No |
+| `delivery_region` | `TEXT` | Yes | None | - | No |
+| `delivery_postal_code` | `TEXT` | Yes | None | - | No |
 
 ### 4.9. `order_details`
 
@@ -171,9 +175,9 @@ The following inventory describes the current physical model. "None" means no ex
 | `order_detail_id` | `INTEGER` | No | Identity (ALWAYS) | PK | Yes |
 | `order_id` | `INTEGER` | No | None | FK | No |
 | `product_id` | `INTEGER` | No | None | FK | No |
-| `unit_price` | `NUMERIC(12,2)` | No | None | — | No |
-| `discount_percentage` | `NUMERIC(5,2)` | No | `0` | — | No |
-| `quantity` | `INTEGER` | No | None | — | No |
+| `unit_price` | `NUMERIC(12,2)` | No | None | - | No |
+| `discount_percentage` | `NUMERIC(5,2)` | No | `0` | - | No |
+| `quantity` | `INTEGER` | No | None | - | No |
 
 ### 4.10. `employee_supervisors`
 
@@ -219,12 +223,22 @@ Each of the eight surrogate IDs uses INTEGER GENERATED ALWAYS AS IDENTITY, backe
 
 ### 5.2. Alternate keys
 
-| Constraint | Table | Column | Basis |
-| --- | --- | --- | --- |
-| uq_countries_name | countries | country_name | BR-060 |
-| uq_categories_name | categories | category_name | BR-061 |
+| Unique expression index (planned name) | Table | Logical key | Comparison | Basis |
+| --- | --- | --- | --- | --- |
+| uq_countries_name | countries | country_name | Lowercase trimmed name | BR-060 |
+| uq_categories_name | categories | category_name | Lowercase trimmed name | BR-061 |
 
-Both are required and individually unique. Baseline uses ordinary UNIQUE constraints; case, accent and normalization semantics depend on the explicitly chosen collation/comparison policy and must be resolved under OD-008 before implementation. Neither customer/product names nor phone numbers are unique. Order-product pairs in order_details must not be unique (BR-024).
+Both columns are mandatory and logically unique. The physical implementation uses explicit unique expression indexes over the lowercase, trimmed name, rather than separate ordinary UNIQUE constraints. This preserves the two alternate keys under the agreed comparison policy. Confirm the installed collation and test the chosen trimming and case-normalization behavior, including international names. No accent folding is required. For the current model, no FK references these alternate keys.
+
+Neither customer/product names nor phone numbers are unique. Order-product pairs in order_details must not be unique (BR-024).
+
+### 5.3. CEO role uniqueness
+
+| Partial unique index (planned name) | Table | Indexed column | Predicate | Basis |
+| --- | --- | --- | --- | --- |
+| uq_employees_single_ceo | employees | is_ceo | Only rows where is_ceo is TRUE | BR-010, BR-062, BR-068 |
+
+The partial index permits many FALSE rows but at most one TRUE row. A local check requires that the CEO have no effective termination date. An independent final-state validation is necessary to require exactly one CEO whenever active employees exist. During succession, clear the former CEO flag before setting the replacement flag inside the same transaction. The partial index is not an alternate candidate key for employees.
 
 ## 6. Foreign keys and referential actions
 
@@ -236,18 +250,18 @@ All FK columns are mandatory and use the same data type as the referenced key. P
 | fk_employees_countries | employees.country_code | countries.country_code | RESTRICT | RESTRICT | BR-049 |
 | fk_shippers_countries | shippers.country_code | countries.country_code | RESTRICT | RESTRICT | BR-050 |
 | fk_suppliers_countries | suppliers.country_code | countries.country_code | RESTRICT | RESTRICT | BR-059 |
-| fk_products_categories | products.category_id | categories.category_id | RESTRICT | RESTRICT | BR-013–014, BR-055 |
+| fk_products_categories | products.category_id | categories.category_id | RESTRICT | RESTRICT | BR-013-014, BR-055 |
 | fk_orders_customers | orders.customer_id | customers.customer_id | RESTRICT | RESTRICT | BR-002, BR-053 |
 | fk_orders_employees | orders.employee_id | employees.employee_id | RESTRICT | RESTRICT | BR-008, BR-054 |
 | fk_orders_countries | orders.delivery_country_code | countries.country_code | RESTRICT | RESTRICT | BR-038, BR-047 |
 | fk_order_details_orders | order_details.order_id | orders.order_id | CASCADE | RESTRICT | BR-025, BR-057 |
 | fk_order_details_products | order_details.product_id | products.product_id | RESTRICT | RESTRICT | BR-025, BR-052 |
-| fk_employee_supervisors_employee | employee_supervisors.employee_id | employees.employee_id | RESTRICT | RESTRICT | BR-009–010 |
-| fk_employee_supervisors_supervisor | employee_supervisors.supervisor_id | employees.employee_id | RESTRICT | RESTRICT | BR-009–010 |
+| fk_employee_supervisors_employee | employee_supervisors.employee_id | employees.employee_id | RESTRICT | RESTRICT | BR-009-010 |
+| fk_employee_supervisors_supervisor | employee_supervisors.supervisor_id | employees.employee_id | RESTRICT | RESTRICT | BR-009-010 |
 | fk_product_suppliers_products | product_suppliers.product_id | products.product_id | RESTRICT | RESTRICT | BR-015 |
-| fk_product_suppliers_suppliers | product_suppliers.supplier_id | suppliers.supplier_id | RESTRICT | RESTRICT | BR-015–016 |
-| fk_order_shippers_orders | order_shippers.order_id | orders.order_id | CASCADE | RESTRICT | BR-041–042, BR-058 |
-| fk_order_shippers_shippers | order_shippers.shipper_id | shippers.shipper_id | RESTRICT | RESTRICT | BR-040–042 |
+| fk_product_suppliers_suppliers | product_suppliers.supplier_id | suppliers.supplier_id | RESTRICT | RESTRICT | BR-015-016 |
+| fk_order_shippers_orders | order_shippers.order_id | orders.order_id | CASCADE | RESTRICT | BR-041-042, BR-058 |
+| fk_order_shippers_shippers | order_shippers.shipper_id | shippers.shipper_id | RESTRICT | RESTRICT | BR-040-042 |
 
 The six identifying relationships are the two FKs in each associative table; the other ten are non-identifying. Cardinality and optionality remain as specified in the data dictionary. The business policy for employee supervision narrows the optional-many diagram multiplicity conditionally.
 
@@ -257,52 +271,53 @@ Referential action summary: 14 RESTRICT and 2 CASCADE on deletion; 16 RESTRICT o
 
 ### 7.1. Declarative baseline
 
-The 49 required columns are non-null (including PK components); 19 columns are nullable. PKs and alternate keys enforce their specified uniqueness. The following 11 named checks are the baseline specific conditions represented in the Draw.io model, with technical refinements for non-finite dates and monetary values to review at implementation. These are conditions to implement and test, not executable SQL statements.
+The 49 required columns are non-null (including PK components); 21 columns are nullable. Primary key constraints and the specified unique indexes enforce uniqueness. The following 14 named checks are the baseline specific conditions represented in the Draw.io model, including finite date and numeric domains. These are conditions to implement and test, not executable SQL statements.
 
 | Table | Constraint | Condition | Traceability |
 | --- | --- | --- | --- |
 | countries | chk_countries_code_format | Exactly three uppercase ASCII letters; approved ISO 3166-1 alpha-3 membership is maintained by reference-data population. | BR-060; OD-008 |
-| employees | chk_employees_minimum_hire_age | Both birth and hire dates are finite calendar values; hire date is on or after the sixteenth birthday. | BR-011–012 |
-| employees | chk_employees_termination_date | Termination date is absent or a finite date on or after hire date. | BR-054 |
+| employees | chk_employees_minimum_hire_age | Both birth and hire dates are finite calendar values; hire date is on or after the sixteenth birthday. | BR-011-012 |
+| employees | chk_employees_termination_date | Termination date is absent or a finite date on or after hire date. | BR-054, BR-067 |
+| employees | chk_employees_ceo_active | If is_ceo is true, termination_date must be absent. | BR-010, BR-062, BR-068 |
 | products | chk_products_unit_price | Finite unit price strictly greater than zero. | BR-018 |
 | products | chk_products_units_in_stock | Stock is at least zero. | BR-019 |
-| orders | chk_orders_freight_cost | Finite freight cost at least zero. | BR-043–044 |
-| orders | chk_orders_ship_date | Order date is finite; ship date is absent or a finite date on or after order date. | BR-045–046 |
+| orders | chk_orders_freight_cost | Finite freight cost at least zero. | BR-043-044 |
+| orders | chk_orders_ship_date | Order date is finite; ship date is absent or a finite date on or after order date. | BR-045-046, BR-067 |
+| orders | chk_orders_cancel_date | Cancel date is absent or a finite date on or after order date. | BR-067, BR-069 |
+| orders | chk_orders_terminal_dates | Ship date and cancel date cannot both be present. | BR-069 |
 | order_details | chk_order_details_unit_price | Finite transaction unit price strictly greater than zero. | BR-033; OD-006 |
-| order_details | chk_order_details_discount | Discount is between 0.00 and 100.00 inclusive. | BR-028–031 |
+| order_details | chk_order_details_discount | Discount is between 0.00 and 100.00 inclusive. | BR-028-031 |
 | order_details | chk_order_details_quantity | Stored whole-unit quantity is strictly positive. | BR-027 |
 | employee_supervisors | chk_employee_supervisors_self_reference | employee_id differs from supervisor_id. | BR-010 |
 
 Implementation notes:
 
-- A CHECK expression that evaluates to unknown due to NULL can pass; required columns also need NOT NULL semantics. Optional termination and ship dates intentionally permit NULL.
-- Calendar comparisons must use a precise age-at-hire calculation, not a current-age calculation or a year-number difference. Define and test the February 29 anniversary edge case; no future departure may be written under the effective-termination policy.
-- Range checks must reject non-finite monetary values and cover numeric-scale coercion. Admission rules for more than two decimal places must be specified before writes.
-- Additional nonblank-text checks are a proposed data-quality policy, not included in the 11 specific conditions. Confirm representation and comparison of text, phone and postal values before implementation. Do not mistake a length limit or NOT NULL for complete data-quality validation.
+- A CHECK expression that evaluates to unknown due to NULL can pass; required columns also need NOT NULL semantics. Optional termination, ship and cancellation dates intentionally permit NULL.
+- Calendar comparisons must use a precise age-at-hire calculation, not a current-age calculation or a year-number difference. Agree and test the February 29 anniversary convention before implementing the age check. Future effective dates must be rejected at the write boundary, using the verified business calendar; avoid time-dependent CHECK conditions for these admission rules.
+- Range checks must reject non-finite monetary values. Reject loss of precision, excess significant decimal scale and fractional integer inputs before conversion in the controlled write interface; a CHECK on an already coerced value cannot detect the original input.
+- Nonblank required text is an approved data-quality policy, not included in the 14 specific diagram conditions. Enforce it in the appropriate validation layer; normalize missing optional text to NULL. The 14 count does not include any supplementary checks to be introduced during implementation. Do not mistake a length limit or NOT NULL for complete data-quality validation.
 - Row-local checks must not read stock, unrelated rows or other tables. They do not guarantee cross-row invariants.
 
 ### 7.2. Cross-row and transactional enforcement
 
-| Requirement | BR | Proposed enforcement / remaining design |
+| Requirement | BR | Enforcement design |
 | --- | --- | --- |
-| Category has at least one product | BR-014 | Validate final state of atomic creation, reclassification and deletion. |
-| Product has at least one supplier; supplier has at least one product | BR-015–016 | Validate both sides at operation completion; lock affected parent records and coordinate concurrent changes. |
-| Order has at least one line and one carrier | BR-023, BR-035, BR-041 | Insert order, lines and assignments in one transaction; deferred validation at commit. Reject removal of last required dependent unless the parent is validly removed in the same operation. |
-| No self-supervision | BR-010 | Row-local check; composite PK rejects duplicate direct edges. |
-| No circular reporting | BR-010 | Recursive reachability validation on edge insertion/update; serialize or otherwise coordinate concurrent hierarchy modifications. |
-| CEO has no supervisor; other active employees have at least one | BR-010 | Deferred validation covering employee and association changes; explicitly identify CEO and resolve succession/inactive-supervisor semantics (OD-007, OD-009). |
-| Stock availability and concurrent allocation | BR-034, BR-036 | Aggregate order quantity by product, including repeated lines; lock affected product rows in consistent order, validate and apply stock accounting in a single transaction. Reservation/deduction/release policy pending (OD-005). |
-| Reject fractional quantities | BR-027 | Pre-conversion validation of raw numeric/text input; restrict bypass of controlled write operations. |
-| Preserve employees after departure | BR-054 | Controlled termination update and deletion guard, including unreferenced employees. Write-time validation rejects future effective dates. |
-| Reject dispatched-order deletion | BR-056 | Validate eligibility before parent delete/cascade; prevent lifecycle bypass through unauthorized changes to dispatch status or direct dependent deletion. |
-| Delete components of eligible order | BR-057–058 | Cascade only after business eligibility checks; any stock release is part of the same atomic transaction under the future inventory policy. |
-| Preserve transaction price and delivery snapshot | BR-032, BR-039, BR-051 | No master-data copying on later changes; authorized historical correction policy remains open. |
+| Category has at least one product | BR-014, BR-070 | Validate final state of atomic creation, reclassification and deletion. Coordinate concurrent removal or reassignment of required children. |
+| Product has at least one supplier; supplier has at least one product | BR-015-016, BR-070 | Validate both sides at operation completion and lock affected parents. |
+| Order has at least one line and carrier | BR-023, BR-035, BR-041, BR-070 | Insert order, lines and assignments atomically; validate minimum participation at commit. |
+| No self-supervision or reporting cycles | BR-010 | Local check and composite key; recursive reachability validation for cycles, with coordinated concurrent graph changes. |
+| Single CEO and active supervision | BR-010, BR-062, BR-068 | Partial unique index + active-role local check + final-state existence/participation validation. Require active endpoints; handle termination and succession atomically. |
+| Inventory and pending-order edits | BR-034, BR-036 | Aggregate quantities by product; lock order and affected products consistently before validation. Apply stock deduction or net allocation difference within the transaction. |
+| Cancellation or eligible deletion | BR-036, BR-056-058, BR-069 | Lock the pending order, validate eligibility, restore allocated stock exactly once and record cancellation or delete. Cascade only for eligible deletion. |
+| Terminal-order history | BR-032, BR-039, BR-051, BR-056, BR-069 | Block edits, deletion and direct modification of terminal order lines/carrier assignments; dispatch only from pending, no further stock deduction. |
+| Original input and effective dates | BR-064-067 | Controlled raw input validation prior to coercion; reject future effective dates, unrepresentable numeric values and blank required text. |
+| Employment retention and assignment | BR-054, BR-068 | Termination update only; preserve employee records and historical orders. Require active employee for new assignments; remove obsolete reporting links and restore hierarchy in the same transaction. |
 
-Deferred constraint triggers are candidates for rules requiring a valid committed state, combined with controlled database operations, permissions and concurrency-safe locking/isolation. The design must cover INSERT, UPDATE and DELETE on both parent and child tables as applicable. A simple row trigger that counts children, or a validation query without concurrency controls, is not sufficient to guarantee these invariants. Exact implementation and tests are not yet selected for every operation.
+Deferred constraint triggers are candidates for final-state requirements, combined with controlled write operations and permissions. Use a concurrency-safe protocol covering parent and child INSERT, UPDATE and DELETE as applicable; counting children in a single trigger without coordinating concurrent changes is insufficient. Reject direct operational writes that bypass the chosen protocols. The exact routines, trigger design, lock ordering, isolation and integration tests are implementation work. See [Implementation Decisions](implementation-decisions.md).
 
 ## 8. Indexing strategy
 
-The default access method is B-tree. The 12 PK and 2 UNIQUE constraints supply 14 automatic indexes. PostgreSQL does not automatically index referencing FK columns. Three FK search prefixes are already served by composite PK indexes: employee_supervisors.employee_id, product_suppliers.product_id and order_shippers.order_id. They do not require duplicate leading-column indexes by default.
+The default access method is B-tree. The 12 primary key constraints supply 12 automatic indexes. The two unique expression indexes and the partial unique CEO index are explicitly created for integrity (15 required indexes in total, excluding any performance candidates). PostgreSQL does not automatically index referencing FK columns. Three FK search prefixes are already served by composite PK indexes: employee_supervisors.employee_id, product_suppliers.product_id and order_shippers.order_id. They do not require duplicate leading-column indexes by default.
 
 ### 8.1. Foreign-key candidates
 
@@ -338,21 +353,21 @@ None of these is automatically an implementation requirement. A suitable composi
 
 Later performance work must populate representative data, collect statistics, compare EXPLAIN and EXPLAIN (ANALYZE, BUFFERS) plans for representative read queries, and evaluate execution time, estimated/actual rows, scan methods, buffer usage, index size and write cost. EXPLAIN ANALYZE executes the statement; exercise care with write statements. Retain only justified indexes; document decisions and keep unique/PK indexes necessary for integrity.
 
-## 9. Outstanding decisions and review gates
+## 9. Implementation decisions and review gates
 
-| ID | Status after HF-33 | Resolution or remaining work |
-| --- | --- | --- |
-| OD-001 | Resolved policy | No CEO supervisor; active non-CEO employees require supervision; no self-reference or cycles. Implementation depends on OD-007/009. |
-| OD-002 | Resolved policy | Positive whole-unit order quantities; prevent coercion bypass. |
-| OD-003 | Strategy specified; operational semantics open | Atomic final-state validation selected as candidate. Confirm creation/removal/reclassification and locking for mandatory participation. |
-| OD-004 | Structural baseline adopted | One order-level dispatch date and freight total, multiple carrier assignments. Confirm full-dispatch semantics; partial shipment requirement would trigger model revision. |
-| OD-005 | Open | Define reservation or deduction event, edits, cancellation, release and concurrent transaction protocol before stock-changing operations. |
-| OD-006 | Physical representation specified; business semantics open | Positive finite transaction price; inclusive percentage 0–100, two decimal places; zero net amount via full discount. Confirm currency, rounding/input-scale handling and historical correction policy. |
-| OD-007 | Partially resolved | Effective termination only; RESTRICT/CASCADE baseline. Confirm employee transfer/rehire, CEO succession with OD-009, assignment eligibility, deletion/cancellation, retention and stock rollback. |
-| OD-008 | Partially resolved | ISO alpha-3, TEXT for packaging/phone/postcodes, required/nullable baseline. Confirm text comparison/normalization, geographic catalog, international delivery postal-code optionality, date edge cases and validity. |
-| OD-009 | Open | Identify CEO unambiguously (free-text job_title is not a reliable sole identifier); define uniqueness, succession and initialization. Confirm whether a model refinement is needed. |
+The [HF-35 decision register](implementation-decisions.md) resolves OD-001 through OD-009 at the business-policy level. The physical revisions consist of the following changes:
 
-A design-level document and diagram may be reviewed before these operational decisions are resolved. However, the final database-model review must identify which decisions block DDL or which can safely be deferred to a specified implementation/test task. No rule may be marked enforced solely because it is documented.
+| Item | HF-35 specification |
+| --- | --- |
+| CEO | is_ceo Boolean, NOT NULL, default FALSE; local active-CEO check and partial unique index. |
+| Cancellation | Nullable cancel_date; date ordering and mutual exclusion with ship_date. |
+| Delivery | Nullable delivery_postal_code. |
+| Alternate names | Two explicit unique expression indexes instead of ordinary UNIQUE constraints. |
+| Mandatory relationships | Atomic committed-state validation for required lines, carrier assignments and product/category/supplier associations. |
+| Stock and lifecycle | Deduct at acceptance; adjust pending orders; restore once on cancellation/eligible deletion; protect terminal records. |
+| Domains | BRL, line-level rounding, input-scale validation, nonblank mandatory text and effective dates. |
+
+DDL structure is specified. Exact PostgreSQL server settings, constraint expressions, routines, concurrency tests and permissions must still be defined in the corresponding implementation tasks. No rule is considered enforced solely because it is documented.
 
 ## 10. Implementation handoff
 
@@ -365,16 +380,16 @@ Follow conventions.md and define the exact dependency/execution order. Expected 
 5. Test positive, negative and concurrent cases before performance tuning. Add selected indexes based on representative workload analysis.
 6. Document setup, execution order, results and known limitations.
 
-Planned filenames and directories follow conventions.md; these scripts are not part of HF-33. A graph with mandatory associations may require loading related entities in the same transaction even though table creation follows dependency order.
+Planned filenames and directories follow conventions.md; these scripts are not part of HF-35 documentation. A graph with mandatory associations may require loading related entities in the same transaction even though table creation follows dependency order.
 
 ## 11. Review and validation scenarios
 
 | Scenario | Expected outcome (planned, unexecuted) |
 | --- | --- |
 | New category/customer/employee/order without explicit ID | Identity generated when the remainder of the business operation is valid. |
-| Duplicate country or category name under the selected comparison policy | Reject. |
+| Duplicate country or category name after trimming and case normalization | Reject. |
 | Invalid alpha-3 format or missing country reference | Reject. |
-| Customer with shared phone; missing required phone | Shared phone allowed; missing required phone rejected. Blank-text behavior follows agreed validation. |
+| Customer with shared phone; missing required phone | Shared phone allowed; missing required phone rejected. Blank required phone rejected by the validation layer. |
 | Hire before sixteenth birthday; hire on sixteenth birthday | Reject; accept respectively, subject to other constraints. |
 | Future termination or termination before hiring | Reject. |
 | Stock defaults to zero; discontinued flag defaults to FALSE | Accept valid product registration with required category and supplier association. |
@@ -382,14 +397,21 @@ Planned filenames and directories follow conventions.md; these scripts are not p
 | Zero freight, 0% or 100% discount | Accept with a valid positive quantity and positive price. |
 | Discount outside [0, 100]; zero/negative/fractional quantity | Reject under the complete input-validation strategy. |
 | Two repeated product lines in one order | Accept only if total requested stock is available and other rules are met. |
-| Two concurrent orders competing for insufficient stock | No over-allocation; reject or retry one operation according to agreed policy. |
+| Two concurrent orders competing for insufficient stock | No over-allocation; reject or retry one operation if stock is insufficient. |
 | Self-assignment or cycle in employee hierarchy | Reject; test concurrent graph mutations as well. |
 | Duplicate association pair | Reject. |
 | Commit an order without items or carriers, category without products, product without suppliers or supplier without products | Reject. |
 | Dispatch precedes order creation | Reject. |
 | Delete referenced customer, employee history, category, product or carrier | Reject as applicable to lifecycle and referential rules. |
-| Delete eligible undispatched order | Remove its lines and carrier associations atomically; release stock as defined by policy. |
-| Delete dispatched order | Reject before cascade. |
+| Delete eligible erroneous pending order | Restore allocated stock once; remove its lines and carrier assignments atomically. |
+| Delete dispatched or cancelled order | Reject before cascade. |
+| Cancel a pending order twice | First operation restores stock once and retains records; second operation rejected. |
+| Set ship_date and cancel_date together | Reject. |
+| Create two CEO rows or an active workforce without a CEO | Reject through uniqueness and final-state validation. |
+| Dispatch an accepted pending order | Set dispatch date; do not deduct stock again. |
+| Record a destination without a postal code | Accept. |
+| Edit terminal order details or carrier assignments directly | Reject. |
+| Supply future effective dates or nonrepresentable raw numeric input | Reject before committing the write. |
 | Change catalog price or customer registration address | Historical order lines/delivery values remain unchanged. |
 | Update a referenced identifier | Reject according to FK update policy. |
 
@@ -397,22 +419,15 @@ Planned filenames and directories follow conventions.md; these scripts are not p
 
 The physical diagram retains the logical model's four color classifications: gray (Reference Data), blue (Master Data), green (Transactional Data) and red (Associative Entities). Attribute notation is PK/FK/AK for key roles, NN for NOT NULL, NULL for nullable, AI for GENERATED ALWAYS AS IDENTITY, DF for explicit DEFAULT and CHK for check conditions. Solid lines identify relationships contributing to the child PK; dashed lines represent non-identifying relationships. The accompanying notes summarize referential actions, indexing candidates and advanced business rules. Detailed constraint names and enforcement strategies are maintained in this document rather than crowding the diagram.
 
-The reviewed diagram revision contained 12 tables, 68 columns, eight identity columns, three defaults and 16 relationship connectors (six identifying and ten non-identifying). Its final connector correction was reported complete by the project author: employees.country_code must link to countries.country_code, not employees.postal_code. Recheck the corrected editable file and the exported PNG in the PR. Use an opaque, high-contrast PNG export and confirm labels and connectors are readable.
+The HF-35 model contains 12 tables, 70 columns, eight identity columns, four explicit defaults and 16 relationships (six identifying and ten non-identifying). The expanded model preserves the earlier physical structure. The reviewed Draw.io revision matched the logical field and relationship inventory; the author subsequently reported correcting delivery_postal_code nullability and the routing of the logical employee-country connection. Recheck final exports in the pull request.
 
-### 12.1. HF-33 acceptance checklist
+### 12.1. Design acceptance and remaining work
 
-- [x] Define database and schema specifications.
-- [x] Specify types, nullability and default/identity properties for all 68 attributes.
-- [x] Specify primary, foreign, alternate and composite keys.
-- [x] Specify 11 baseline check conditions and identify additional cross-row rules.
-- [x] Specify all 16 referential actions.
-- [x] Inventory 14 automatic indexes and 13 FK indexing candidates.
-- [x] Prepare physical design documentation and decision register handoff.
-- [ ] Review corrected final Draw.io file and PNG export against this specification (including employees.country_code → countries.country_code).
-- [ ] Reconcile documentation and diagram in the HF-33 branch.
-- [ ] Review and merge the pull request; link it in Jira and move HF-33 to Done.
+- HF-33 and HF-34: completed according to the project workflow.
+- HF-35: reconcile the revised Draw.io exports, this specification, the business rules and the dictionary. Review and merge through the project workflow.
+- Implementation: create the `erp` schema, tables, declarative constraints, indexes and transactional controls, then execute tests.
 
-No SQL has been executed or validated as part of this design task. The next milestone is final database model review, before application schema implementation.
+No SQL has been executed or validated as part of these design and review tasks.
 
 ## 13. PostgreSQL reference documentation
 
@@ -422,4 +437,3 @@ No SQL has been executed or validated as part of this design task. The next mile
 - [Constraints](https://www.postgresql.org/docs/current/ddl-constraints.html)
 - [Indexes](https://www.postgresql.org/docs/current/indexes.html)
 - [Multicolumn Indexes](https://www.postgresql.org/docs/current/indexes-multicolumn.html)
-
