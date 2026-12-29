@@ -2,8 +2,8 @@
 
 **Project:** Hungry Foods - ERP Database  
 **Project stage:** Database Implementation  
-**Origin:** HF-33 physical design; revised during HF-35  
-**Status:** Design specified; SQL implementation and testing pending  
+**Origin:** HF-33 physical design; revised during HF-35 and HF-45  
+**Status:** Initial indexes installed and functionally validated in HF-45; regression and performance validation pending  
 **DBMS:** PostgreSQL  
 **Target schema:** erp
 
@@ -13,7 +13,7 @@ This document translates the normalized logical model into a PostgreSQL-specific
 
 The design follows the [Project Conventions](conventions.md), [Requirements](requirements.md), [Business Rules](business-rules.md), [Data Dictionary](data-dictionary.md) and [Normalization Review](normalization-review.md). The 12 relations from HF-32 are preserved. HF-35 extends the 68-attribute baseline to 70 columns by adding is_ceo and cancel_date, and makes delivery_postal_code nullable. NR-001 remains in effect: employment status is derived from termination_date, not stored separately.
 
-This document is a specification, not executable DDL or evidence of a deployed schema. The business policies are specified in [Implementation Decisions](implementation-decisions.md). Exact implementation mechanisms and validation work are identified separately from approved business behavior.
+This document is a physical design specification. Section 8 also records the observed HF-45 index implementation and functional test results; the remaining design specifications are not, by themselves, deployment evidence. The business policies are specified in [Implementation Decisions](implementation-decisions.md). Exact implementation mechanisms and validation work are identified separately from approved business behavior.
 
 ## 2. Database architecture and design metrics
 
@@ -39,9 +39,10 @@ This document is a specification, not executable DDL or evidence of a deployed s
 | Automatic B-tree indexes | 12 (PK) |
 | Explicit unique expression indexes | 2 |
 | Explicit partial unique indexes | 1 |
-| Additional FK indexing candidates | 13 |
+| Additional FK indexing candidates | 13 (8 installed in HF-45, 5 deferred) |
+| Initial index inventory, observed in HF-45 | 23 (12 PK, 2 unique expression, 1 partial unique, 8 nonunique FK) |
 
-The name hungry_foods is a design target, not confirmation of a rename. Verify version, database name, encoding, collation and time zone before running deployment scripts.
+The name hungry_foods is a design target, not confirmation of a rename. Verify version, database name, encoding, collation and time zone before running deployment scripts. HF-45 requires a PostgreSQL installation providing the deterministic ICU collation `pg_catalog."und-x-icu"`.
 
 ## 3. PostgreSQL type and domain strategy
 
@@ -223,22 +224,27 @@ Each of the eight surrogate IDs uses INTEGER GENERATED ALWAYS AS IDENTITY, backe
 
 ### 5.2. Alternate keys
 
-| Unique expression index (planned name) | Table | Logical key | Comparison | Basis |
+| Unique expression index | Table | Logical key | Comparison | Basis |
 | --- | --- | --- | --- | --- |
 | uq_countries_name | countries | country_name | Lowercase trimmed name | BR-060 |
 | uq_categories_name | categories | category_name | Lowercase trimmed name | BR-061 |
 
-Both columns are mandatory and logically unique. The physical implementation uses explicit unique expression indexes over the lowercase, trimmed name, rather than separate ordinary UNIQUE constraints. This preserves the two alternate keys under the agreed comparison policy. Confirm the installed collation and test the chosen trimming and case-normalization behavior, including international names. No accent folding is required. For the current model, no FK references these alternate keys.
+Both columns are mandatory and logically unique. The physical implementation uses explicit unique expression indexes over the lowercase, trimmed name, rather than separate ordinary UNIQUE constraints. This preserves the two alternate keys under the agreed comparison policy. HF-45 explicitly applies the deterministic ICU collation `pg_catalog."und-x-icu"` inside LOWER, so case conversion does not depend on the database default locale. Accent distinctions remain significant. The expressions are:
+
+- `uq_countries_name`: `LOWER(BTRIM(country_name) COLLATE pg_catalog."und-x-icu")`
+- `uq_categories_name`: `LOWER(BTRIM(category_name) COLLATE pg_catalog."und-x-icu")`
+
+The first HF-45 run accepted an accented uppercase duplicate (Café / CAFÉ). Rebuilding both indexes with the explicit collation corrected the failure, and all 14 functional tests passed. The source text remains unchanged. BTRIM handles ordinary surrounding spaces; nonblank validation, other whitespace and Unicode canonical equivalence are separate input-quality concerns. For the current model, no FK references these alternate keys.
 
 Neither customer/product names nor phone numbers are unique. Order-product pairs in order_details must not be unique (BR-024).
 
 ### 5.3. CEO role uniqueness
 
-| Partial unique index (planned name) | Table | Indexed column | Predicate | Basis |
+| Partial unique index | Table | Indexed column | Predicate | Basis |
 | --- | --- | --- | --- | --- |
 | uq_employees_single_ceo | employees | is_ceo | Only rows where is_ceo is TRUE | BR-010, BR-062, BR-068 |
 
-The partial index permits many FALSE rows but at most one TRUE row. A local check requires that the CEO have no effective termination date. An independent final-state validation is necessary to require exactly one CEO whenever active employees exist. During succession, clear the former CEO flag before setting the replacement flag inside the same transaction. The partial index is not an alternate candidate key for employees.
+The partial index was installed during HF-43 and preserved in HF-45. It permits many FALSE rows but at most one TRUE row. A local check requires that the CEO have no effective termination date. An independent final-state validation is necessary to require exactly one CEO whenever active employees exist. During succession, clear the former CEO flag before setting the replacement flag inside the same transaction. The partial index is not an alternate candidate key for employees.
 
 ## 6. Foreign keys and referential actions
 
@@ -319,9 +325,9 @@ Deferred constraint triggers are candidates for final-state requirements, combin
 
 The default access method is B-tree. The 12 primary key constraints supply 12 automatic indexes. The two unique expression indexes and the partial unique CEO index are explicitly created for integrity (15 required indexes in total, excluding any performance candidates). PostgreSQL does not automatically index referencing FK columns. Three FK search prefixes are already served by composite PK indexes: employee_supervisors.employee_id, product_suppliers.product_id and order_shippers.order_id. They do not require duplicate leading-column indexes by default.
 
-### 8.1. Foreign-key candidates
+### 8.1. Foreign-key index selection
 
-| Priority | Table | Column | Candidate name | Expected use |
+| Priority | Table | Column | Index name | Expected use |
 | --- | --- | --- | --- | --- |
 | Priority | products | category_id | idx_products_category_id | Category filtering and FK lookups |
 | Priority | orders | customer_id | idx_orders_customer_id | Customer order history and FK lookups |
@@ -337,7 +343,7 @@ The default access method is B-tree. The 12 primary key constraints supply 12 au
 | Geographic | suppliers | country_code | idx_suppliers_country_code | Country-based search and FK checks |
 | Geographic | orders | delivery_country_code | idx_orders_delivery_country_code | Destination filters and FK checks |
 
-These 13 candidates are nonunique. Eight support core ERP joins and reverse associations; five geographic candidates require particular attention to cardinality/distribution and actual demand.
+All 13 candidates are nonunique. HF-45 installed the eight rows marked Priority in `sql/ddl/04_create_indexes.sql`; the five Geographic rows remain deferred until representative data and query plans justify them. The three composite PK leading-column prefixes do not receive duplicate standalone indexes. The order-product pair remains nonunique.
 
 ### 8.2. Conditional business-query candidates
 
@@ -353,6 +359,24 @@ None of these is automatically an implementation requirement. A suitable composi
 
 Later performance work must populate representative data, collect statistics, compare EXPLAIN and EXPLAIN (ANALYZE, BUFFERS) plans for representative read queries, and evaluate execution time, estimated/actual rows, scan methods, buffer usage, index size and write cost. EXPLAIN ANALYZE executes the statement; exercise care with write statements. Retain only justified indexes; document decisions and keep unique/PK indexes necessary for integrity.
 
+### 8.3. HF-45 implementation and validation
+
+The initial index inventory returned by `pg_indexes` in the erp schema contained 23 B-tree indexes:
+
+| Index group | Observed count | Status |
+| --- | ---: | --- |
+| Primary key indexes | 12 | Preserved |
+| Unique expression indexes | 2 | Installed; rebuilt with explicit ICU collation |
+| Partial unique CEO index | 1 | Preserved from HF-43 |
+| Priority nonunique FK indexes | 8 | Installed |
+| Total | 23 | Initial inventory verified |
+
+The two rebuilt indexes retain the same names; the installation script must define them with the explicit ICU collation. An installation must provide the deterministic `pg_catalog."und-x-icu"` collation. On an existing database, check for duplicates under the corrected comparison before changing the indexes; apply the replacement in a transaction and roll back if creation fails.
+
+The user executed the HF-45 functional suite in PostgreSQL. After the collation correction, all 14 tests passed (281 ms for the reported execution). The suite accepted distinct country and category names, including accent distinctions; rejected duplicate names with the same spelling, case differences, surrounding spaces or accented case differences; and rejected duplicate-producing updates. Negative cases verified SQLSTATE 23505 and the intended unique index. Fixtures were rolled back.
+
+Regression of HF-42, HF-43 and HF-44 remains pending at this review point. The execution time of the test suite is not an index performance benchmark; no performance improvement is claimed without a representative workload. The five geographic and conditional business-query candidates remain deferred.
+
 ## 9. Implementation decisions and review gates
 
 The [HF-35 decision register](implementation-decisions.md) resolves OD-001 through OD-009 at the business-policy level. The physical revisions consist of the following changes:
@@ -362,29 +386,29 @@ The [HF-35 decision register](implementation-decisions.md) resolves OD-001 throu
 | CEO | is_ceo Boolean, NOT NULL, default FALSE; local active-CEO check and partial unique index. |
 | Cancellation | Nullable cancel_date; date ordering and mutual exclusion with ship_date. |
 | Delivery | Nullable delivery_postal_code. |
-| Alternate names | Two explicit unique expression indexes instead of ordinary UNIQUE constraints. |
+| Alternate names | Two explicit unique expression indexes instead of ordinary UNIQUE constraints; HF-45 fixes Unicode case conversion using explicit deterministic ICU collation. |
 | Mandatory relationships | Atomic committed-state validation for required lines, carrier assignments and product/category/supplier associations. |
 | Stock and lifecycle | Deduct at acceptance; adjust pending orders; restore once on cancellation/eligible deletion; protect terminal records. |
 | Domains | BRL, line-level rounding, input-scale validation, nonblank mandatory text and effective dates. |
 
-DDL structure is specified. Exact PostgreSQL server settings, constraint expressions, routines, concurrency tests and permissions must still be defined in the corresponding implementation tasks. No rule is considered enforced solely because it is documented.
+DDL structure is specified; individual implementation tasks record the installed constraints, routines, permissions and test results. HF-45 index decisions and validation are recorded in Section 8. No rule is considered enforced solely because it is documented.
 
 ## 10. Implementation handoff
 
-Follow conventions.md and define the exact dependency/execution order. Expected sequence (not yet implemented):
+Follow conventions.md and the version-controlled deployment sequence. The original design handoff below describes dependencies rather than a checklist of outstanding work:
 
 1. Verify PostgreSQL environment and create the erp schema through a version-controlled script.
 2. Define parent/reference tables, then master data, orders, order details and associations. Establish PKs, identity generation, local checks and mandatory properties.
-3. Create named foreign keys and any remaining constraints without duplicate definitions; implement agreed operational validation, transactional routines and permissions in appropriate version-controlled scripts.
+3. Create named foreign keys and any remaining constraints without duplicate definitions; create the initial indexes in `sql/ddl/04_create_indexes.sql` after the table and FK scripts; implement agreed operational validation, transactional routines and permissions in the subsequent scripts. The CEO index is created in the HF-43 hierarchy script, not duplicated in the index script.
 4. Load controlled synthetic reference, master and transactional data in a way that respects mandatory relationships and atomic business operations.
 5. Test positive, negative and concurrent cases before performance tuning. Add selected indexes based on representative workload analysis.
 6. Document setup, execution order, results and known limitations.
 
-Planned filenames and directories follow conventions.md; these scripts are not part of HF-35 documentation. A graph with mandatory associations may require loading related entities in the same transaction even though table creation follows dependency order.
+Filenames and directories follow conventions.md; the HF-35 documentation established the design handoff, and the implementation tasks supply the executable SQL. A graph with mandatory associations may require loading related entities in the same transaction even though table creation follows dependency order.
 
 ## 11. Review and validation scenarios
 
-| Scenario | Expected outcome (planned, unexecuted) |
+| Scenario | Expected outcome (design criteria; execution evidence recorded by implementation task) |
 | --- | --- |
 | New category/customer/employee/order without explicit ID | Identity generated when the remainder of the business operation is valid. |
 | Duplicate country or category name after trimming and case normalization | Reject. |
@@ -425,9 +449,9 @@ The HF-35 model contains 12 tables, 70 columns, eight identity columns, four exp
 
 - HF-33 and HF-34: completed according to the project workflow.
 - HF-35: reconcile the revised Draw.io exports, this specification, the business rules and the dictionary. Review and merge through the project workflow.
-- Implementation: create the `erp` schema, tables, declarative constraints, indexes and transactional controls, then execute tests.
-
-No SQL has been executed or validated as part of these design and review tasks.
+- HF-36 through HF-44: schema, table, constraint and transactional-control implementation tasks completed according to the project workflow.
+- HF-45: initial index inventory verified; 14/14 functional tests passed after the collation correction. Regression tests and task closure remain pending.
+- Remaining validation: confirm the deployment sequence, execute outstanding regression tests, and assess the index workload with representative data.
 
 ## 13. PostgreSQL reference documentation
 
@@ -437,3 +461,4 @@ No SQL has been executed or validated as part of these design and review tasks.
 - [Constraints](https://www.postgresql.org/docs/current/ddl-constraints.html)
 - [Indexes](https://www.postgresql.org/docs/current/indexes.html)
 - [Multicolumn Indexes](https://www.postgresql.org/docs/current/indexes-multicolumn.html)
+- [Collation Support](https://www.postgresql.org/docs/current/collation.html)
