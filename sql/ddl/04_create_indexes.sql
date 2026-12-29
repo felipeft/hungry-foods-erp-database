@@ -5,10 +5,14 @@ BEGIN;
 -- 1. Unique expression indexes
 
 CREATE UNIQUE INDEX uq_countries_name
-    ON erp.countries (LOWER(BTRIM(country_name)));
+    ON erp.countries (
+        LOWER(BTRIM(country_name) COLLATE pg_catalog."und-x-icu")
+    );
 
 CREATE UNIQUE INDEX uq_categories_name
-    ON erp.categories (LOWER(BTRIM(category_name)));
+    ON erp.categories (
+        LOWER(BTRIM(category_name) COLLATE pg_catalog."und-x-icu")
+    );
 
 
 -- 2. Priority foreign key indexes
