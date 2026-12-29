@@ -2,16 +2,16 @@
 
 **Project:** Hungry Foods - ERP Database  
 **Epic:** Database Implementation  
-**Jira task:** HF-35 - Review database implementation decisions  
-**Status:** Business policies resolved; SQL implementation pending
+**Jira tasks:** HF-35 - Review database implementation decisions; HF-45 - Create initial database indexes  
+**Status:** Business policies resolved; initial indexes implemented and functionally validated; HF-45 regression pending
 
 ## 1. Purpose
 
-This review closes the business-policy questions carried over from the modeling epic before the first schema and table scripts are written. It records the choices that affect constraints, transaction boundaries, lifecycle operations, indexes and tests.
+HF-35 closed the business-policy questions carried over from the modeling epic before the first schema and table scripts were written. HF-45 adds the implementation decision for reference-name collation and records the initial index selection and validation. It records the choices that affect constraints, transaction boundaries, lifecycle operations, indexes and tests.
 
 Requirements describe what the database must support. The [business rules](business-rules.md) specify valid business behavior, the [data dictionary](data-dictionary.md) defines each attribute, and the [physical design](physical-design.md) specifies PostgreSQL storage and integrity structures. This document records why the implementation policies were selected and what must be handled beyond ordinary table definitions.
 
-The decisions below are specifications, not evidence that SQL constraints, functions, triggers or tests already exist.
+The decisions below specify the approved policies. The HF-45 follow-up in Sections 9 and 11 records the verified index implementation and test results; other policies require their own implementation evidence.
 
 ## 2. Decision register
 
@@ -29,7 +29,7 @@ The OD identifiers are retained from the original decision register so that earl
 | OD-008 | Reference domains | ISO alpha-3 catalog; trimmed, case-insensitive unique country/category names; nonblank required text; optional delivery postal code; effective dates. | Avoids duplicate reference names, accommodates international addresses and prevents invalid effective events. |
 | OD-009 | CEO identification | Explicit is_ceo flag; at most one through a partial unique index; exactly one when an active workforce exists. | Separates the organizational role from employment status and ambiguous free-text titles. |
 
-All nine items have an agreed business policy. SQL expressions, concurrency protocols, permission grants and integration tests are still implementation work.
+All nine items have an agreed business policy. Technical enforcement, permission grants and tests are tracked in the relevant implementation tasks; HF-45 refines OD-008 without changing the approved business comparison policy.
 
 ## 3. Data model refinements
 
@@ -232,7 +232,7 @@ Use non-cancelled order lines for accepted-demand reporting and dispatched order
 
 Country codes use the approved ISO 3166-1 alpha-3 catalog, stored as exactly three uppercase ASCII letters in VARCHAR(3). A format check is not a substitute for controlled reference loading. All five geographic references use the same type and require an existing country.
 
-The names of countries and categories must be nonblank and unique after trimming surrounding spaces and case normalization. Use two explicit unique expression indexes; no redundant ordinary UNIQUE constraints are required. Do not assume accent-insensitive comparison. The current collation and exact normalization behavior must be verified with representative names.
+The names of countries and categories must be nonblank and unique after trimming surrounding spaces and case normalization. Use two explicit unique expression indexes; no redundant ordinary UNIQUE constraints are required. Accent distinctions remain significant. HF-45 verified that the default locale could not consistently lowercase accented uppercase characters. The selected implementation applies the deterministic ICU collation `pg_catalog."und-x-icu"` within LOWER. The resulting expressions are `LOWER(BTRIM(country_name) COLLATE pg_catalog."und-x-icu")` and `LOWER(BTRIM(category_name) COLLATE pg_catalog."und-x-icu")`. This collation must be available to the database before executing `sql/ddl/04_create_indexes.sql`. The corrected implementation passed all functional uniqueness tests, including accented case variants. BTRIM removes ordinary surrounding spaces; blank validation, other whitespace and Unicode canonical equivalence remain separate input-quality concerns.
 
 Required text values must be nonblank. Use NULL for missing optional text, not an empty string or a placeholder. Phones, extensions and postal codes are textual identifiers; shared telephone numbers are allowed. The database does not attempt complete international address or phone verification. The exact handling of whitespace beyond ordinary spaces and optional empty input belongs to the input-validation implementation.
 
@@ -263,18 +263,28 @@ The 14 diagram checks do not count supplementary validations required for raw-in
 
 ## 11. Indexing decisions
 
-The baseline integrity indexes are mandatory for the selected design. The performance indexes remain candidates.
+The baseline integrity indexes are mandatory for the selected design. HF-45 selected eight priority FK indexes as the initial operational baseline; their performance benefit remains subject to representative workload measurement.
 
-| Index group | Count | Purpose |
+| Index group | Count | Purpose and HF-45 status |
 | --- | ---: | --- |
-| Automatic primary key B-tree indexes | 12 | Row identity and composite association uniqueness |
-| Explicit unique expression indexes | 2 | Country and category name comparison policy |
-| Explicit partial unique index | 1 | At most one active CEO flag |
-| Additional FK B-tree indexing candidates | 13 | Join, lookup, reverse-association and referential-action workload |
+| Automatic primary key B-tree indexes | 12 | Row identity and composite association uniqueness; preserved |
+| Explicit unique expression indexes | 2 | Country and category name comparison policy; installed and corrected to use explicit ICU collation |
+| Explicit partial unique index | 1 | At most one active CEO flag; preserved from HF-43 |
+| Priority nonunique FK B-tree indexes | 8 | Core join, lookup, reverse-association and referential-action workloads; installed |
+| Initial index inventory | 23 | Observed in the erp schema |
+| Deferred geographic FK index candidates | 5 | Assess cardinality and representative demand before creation; not included in the initial inventory |
 
-Three FK search prefixes are already supported by the leading columns of composite PK indexes. Avoid redundant indexes on employee_supervisors.employee_id, product_suppliers.product_id and order_shippers.order_id unless a measured workload justifies one. The detailed list of the remaining candidates is in [Physical Design](physical-design.md#8-indexing-strategy).
+Three FK search prefixes are already supported by the leading columns of composite PK indexes. Avoid redundant indexes on employee_supervisors.employee_id, product_suppliers.product_id and order_shippers.order_id unless a measured workload justifies one. The detailed list of installed and deferred candidates is in [Physical Design](physical-design.md#8-indexing-strategy).
 
 Do not index every column by default. Evaluate representative queries using execution plans, statistics, buffer usage and index size; account for the write cost of added indexes. Unique indexes chosen for integrity cannot simply be dropped because a read benchmark does not use them.
+
+### 11.1. HF-45 validation
+
+The initial index inspection confirmed 23 indexes, with no duplicate standalone indexes for the three composite PK leading-column prefixes. The two reference-name indexes were subsequently rebuilt under the same names after a test showed that the default locale allowed the otherwise duplicate name CAFÉ alongside Café. The final ICU-based definition corrected the failure without changing the approved rule.
+
+The HF-45 functional suite reported 14/14 tests passed in 281 ms. It verified distinct accent forms, duplicate rejection across case and surrounding ordinary spaces, accented case conversion and duplicate-producing updates. Negative tests confirmed SQLSTATE 23505 came from the intended index. All fixture rows were rolled back. Identity sequences may still advance during tests.
+
+The HF-42, HF-43 and HF-44 functional regression results are pending at this review point. No query performance benchmark has been executed as part of HF-45. More complex or geographic indexes will be considered only when representative data and execution plans are available.
 
 ## 12. Implementation sequence and remaining technical work
 
@@ -282,17 +292,17 @@ These steps describe dependencies, not completed Jira tasks. The exact filenames
 
 | Stage | Work | Depends on |
 | --- | --- | --- |
-| Environment and schema | Verify actual database name, PostgreSQL version, UTF-8, collation and time zone. The database already exists locally as hungry-foods; the target naming convention is hungry_foods. Establish erp without assuming a database rename. | HF-35 review |
+| Environment and schema | Verify actual database name, PostgreSQL version, UTF-8, collation and time zone; confirm that deterministic ICU collation `pg_catalog."und-x-icu"` is available. The database already exists locally as hungry-foods; the target naming convention is hungry_foods. Establish erp without assuming a database rename. | HF-35 review |
 | Reference and master tables | Implement countries/categories, then customers, employees, shippers, suppliers and products. | Schema |
 | Transactional and association tables | Implement orders, order_details and the three association tables. | Referenced base tables |
-| Declarative integrity | Reconcile PKs, identity properties, FKs, 14 baseline checks and three explicit integrity indexes with the design; avoid duplicate definitions. | Table definitions |
+| Declarative integrity | Reconcile PKs, identity properties, FKs, 14 baseline checks and three explicit integrity indexes with the design; avoid duplicate definitions. Install the two expression indexes and eight priority FK indexes in `sql/ddl/04_create_indexes.sql`; preserve the partial CEO index in the HF-43 hierarchy script. | Table definitions; FK definitions for the initial index stage |
 | Business-rule enforcement | Implement controlled write operations, permission boundaries, final-state validation, concurrency-safe hierarchy and stock workflows. | Required tables and constraints |
 | Sample data | Load controlled fictional reference/master/transaction data in valid atomic operations. | Applicable validation mechanisms |
 | Integrity testing | Exercise accepted/rejected operations, input scale, minima, graph rules, rollback and concurrent transactions. | Complete enforcement of tested rules |
 | Performance and queries | Build business queries and views, measure representative workload and add justified indexes. | Valid representative data |
 | Documentation and final review | Record actual schema, execution order, tests, measured results and limitations. | Completed implementation stages |
 
-Before implementing the affected operations, select and test the exact whitespace/case handling, February 29 age convention, decimal tie-rounding behavior, transaction isolation/lock ordering, controlled input API and permission model. These are technical details, not unresolved demands for new entities or a change to the approved business policy.
+The implementation tasks select and test the technical details of whitespace/case handling, February 29 age convention, decimal tie-rounding behavior, transaction isolation/lock ordering, controlled input API and permission model. HF-45 confirms the reference-name comparison for the tested ordinary-space and case variants; broader input-validation requirements remain separate. These are technical details, not unresolved demands for new entities or a change to the approved business policy.
 
 ## 13. HF-35 acceptance
 
@@ -300,7 +310,7 @@ Before implementing the affected operations, select and test the exact whitespac
 - [x] Define the required logical and physical model refinements.
 - [x] Record the implementation assumptions and validation boundaries.
 - [x] Reassess normalization and reconcile dictionary, rules and requirements specifications.
-- [ ] Include the final corrected Draw.io files and image exports in the HF-35 branch.
-- [ ] Verify the repository documentation and diagram changes in the pull request; merge and move HF-35 to Done.
+- [x] Include the final corrected Draw.io files and image exports in the HF-35 branch.
+- [x] Verify the repository documentation and diagram changes in the pull request; merge and move HF-35 to Done.
 
-No DDL, data changes, deployed database routines, test results or performance measurements are included in this task. The next milestone is executing the schema and table implementation tasks.
+HF-35 recorded the design decisions. The subsequent implementation tasks provide DDL and transactional controls; HF-45 records index validation in Section 11.1. Regression and performance measurement remain separate from the HF-35 design acceptance.
